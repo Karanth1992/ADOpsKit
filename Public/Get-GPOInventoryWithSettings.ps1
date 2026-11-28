@@ -51,10 +51,25 @@ function Get-GPOInventoryWithSettings {
 .NOTES
     Author:   K Shankar R Karanth
     Website:  https://karanth.ovh
-    Version:  2.1
+    Version:  2.2
     Requires: ActiveDirectory module, GroupPolicy module,
               read access to AD and GPO objects,
               run as Domain Admin or equivalent
+              Runs on Windows PowerShell 5.1 and PowerShell 7.x (Windows).
+              WinRM is not used.
+
+    Version 2.2 changes (2026-11-28, tested on 5.1 and 7.7 against a live
+    domain; output identical on both):
+    - Bug fix: on PowerShell 7 the function stopped with "The property
+      'Name' cannot be found on this object". GroupPolicy has no native
+      PowerShell 7 build; its objects come back deserialized, and
+      Gpo.Computer, Gpo.User, Gpo.WmiFilter and GPPermission.Trustee are
+      only type-name strings. Those values are now read through
+      Invoke-ADOKWindowsPowerShell (inside the Windows PowerShell
+      compatibility session on PowerShell 7 - a local process, not WinRM -
+      and in-process on 5.1) and returned as flat values.
+    - A permission read failure is now a warning naming the GPO instead of
+      being silently dropped (-ErrorAction SilentlyContinue).
 #>
 
     [CmdletBinding()]
@@ -656,7 +671,7 @@ function Get-GPOInventoryWithSettings {
             # [xml] cast meant that one case never wrote the file.
             if (-not [string]::IsNullOrWhiteSpace($SaveXmlFolder)) {
                 if (-not (Test-Path -LiteralPath $SaveXmlFolder)) {
-                    New-Item -ItemType Directory -LiteralPath $SaveXmlFolder -Force | Out-Null
+                    New-Item -ItemType Directory -Path $SaveXmlFolder -Force | Out-Null
                 }
 
                 $fileBaseName = if ([string]::IsNullOrWhiteSpace($GpoName)) {
@@ -854,6 +869,27 @@ function Get-GPOInventoryWithSettings {
                 -ErrorAction SilentlyContinue
         )
 
+        # Nested GPO values (Computer/User enabled, WMI filter, permission
+        # trustees) are read through Invoke-ADOKWindowsPowerShell. On
+        # PowerShell 7 GroupPolicy returns deserialized objects in which
+        # Gpo.Computer, Gpo.User, Gpo.WmiFilter and GPPermission.Trustee are
+        # only type-name strings, so .Name / .Enabled threw under StrictMode.
+        $gpoDetailMap = @{}
+        foreach ($detail in @(Invoke-ADOKWindowsPowerShell -ModuleName GroupPolicy -ArgumentList $DomainName, $pdc -ScriptBlock {
+                    param($GpoDomain, $GpoServer)
+                    Get-GPO -All -Domain $GpoDomain -Server $GpoServer -ErrorAction Stop | ForEach-Object {
+                        [pscustomobject]@{
+                            Id              = $_.Id.ToString().ToLowerInvariant()
+                            ComputerEnabled = [bool]$_.Computer.Enabled
+                            UserEnabled     = [bool]$_.User.Enabled
+                            WmiFilterName   = if ($_.WmiFilter) { [string]$_.WmiFilter.Name } else { $null }
+                            WmiFilterPath   = if ($_.WmiFilter) { [string]$_.WmiFilter.Path } else { $null }
+                        }
+                    }
+                })) {
+            $gpoDetailMap[[string]$detail.Id] = $detail
+        }
+
         $results = [System.Collections.Generic.List[PSCustomObject]]::new()
         $index = 0
 
@@ -861,20 +897,25 @@ function Get-GPOInventoryWithSettings {
             $index++
             Write-Host ("Processing {0}/{1}: {2}" -f $index, $allGPOs.Count, $gpo.DisplayName) -ForegroundColor Gray
 
-            $permissionRecords = @(
-                Get-GPPermission `
-                    -Guid $gpo.Id `
-                    -All `
-                    -DomainName $DomainName `
-                    -Server $pdc `
-                    -ErrorAction SilentlyContinue |
-                    ForEach-Object {
-                        [PSCustomObject]@{
-                            Permission = "$($_.Trustee.Name), $($_.Trustee.SIDType), $($_.Permission), Denied: $($_.Denied)"
-                            GPOApply   = if ($_.Permission -eq 'GpoApply') { $_.Trustee.Name } else { $null }
+            $permissionRecords = @()
+            try {
+                $permissionRecords = @(
+                    Invoke-ADOKWindowsPowerShell -ModuleName GroupPolicy -ArgumentList $gpo.Id, $DomainName, $pdc -ScriptBlock {
+                        param($GpoGuid, $GpoDomain, $GpoServer)
+                        Get-GPPermission -Guid $GpoGuid -All -DomainName $GpoDomain -Server $GpoServer -ErrorAction Stop | ForEach-Object {
+                            [PSCustomObject]@{
+                                Permission = "$($_.Trustee.Name), $($_.Trustee.SIDType), $($_.Permission), Denied: $($_.Denied)"
+                                GPOApply   = if ($_.Permission -eq 'GpoApply') { [string]$_.Trustee.Name } else { $null }
+                            }
                         }
                     }
-            )
+                )
+            }
+            catch {
+                Write-Warning "Could not read permissions for $($gpo.DisplayName): $($_.Exception.Message)"
+            }
+
+            $gpoDetail = $gpoDetailMap[(Convert-GpoIdToKey -GpoId $gpo.Id)]
 
             $gpoGuid = Convert-GpoIdToKey -GpoId $gpo.Id
 
@@ -888,15 +929,15 @@ function Get-GPOInventoryWithSettings {
             $wmiFilterName = $null
             $wmiQuery = $null
 
-            if ($gpo.WmiFilter) {
-                $wmiFilterName = $gpo.WmiFilter.Name
+            if ($gpoDetail -and $gpoDetail.WmiFilterName) {
+                $wmiFilterName = $gpoDetail.WmiFilterName
 
                 try {
                     # WmiFilter.Path looks like: MSFT_SomFilter.Domain="corp.contoso.com",ID="{GUID}"
                     # Match the ID field explicitly rather than splitting on quotes positionally -
                     # a plain split put the domain name (not the GUID) into $wmiFilterId here.
                     $wmiFilterId = $null
-                    if ($gpo.WmiFilter.Path -match 'ID="(?<id>\{[0-9A-Fa-f-]+\})"') {
+                    if ($gpoDetail.WmiFilterPath -match 'ID="(?<id>\{[0-9A-Fa-f-]+\})"') {
                         $wmiFilterId = $Matches['id']
                     }
 
@@ -929,8 +970,8 @@ function Get-GPOInventoryWithSettings {
                 CreationTime            = $gpo.CreationTime
                 ModificationTime        = $gpo.ModificationTime
                 Links                   = if ($links.Count -gt 0) { $links -join "`n" } else { "Not linked" }
-                ComputerSettings        = $gpo.Computer.Enabled
-                UserSettings            = $gpo.User.Enabled
+                ComputerSettings        = if ($gpoDetail) { $gpoDetail.ComputerEnabled } else { $null }
+                UserSettings            = if ($gpoDetail) { $gpoDetail.UserEnabled } else { $null }
                 GPOApply                = ($permissionRecords.GPOApply | Where-Object { $_ }) -join "`n"
                 Permissions             = if ($permissionRecords.Count -gt 0) { $permissionRecords.Permission -join "`n" } else { "No permissions read" }
                 WmiFilter               = $wmiFilterName
@@ -971,7 +1012,7 @@ tr:hover td { background:#eaf0fa; }
     $outputFolder = Split-Path -Path $OutputPath -Parent
 
     if (-not [string]::IsNullOrWhiteSpace($outputFolder) -and -not (Test-Path -LiteralPath $outputFolder)) {
-        New-Item -ItemType Directory -LiteralPath $outputFolder -Force | Out-Null
+        New-Item -ItemType Directory -Path $outputFolder -Force | Out-Null
     }
 
     $inventory |

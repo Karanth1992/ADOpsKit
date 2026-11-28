@@ -26,10 +26,20 @@ function Enable-DCPerformanceBaseline {
 .NOTES
     Author:   K Shankar R Karanth
     Website:  https://karanth.ovh
-    Version:  2.0
+    Version:  2.1
     Run as Domain Admin or equivalent with WMI/DCOM and SMB (C$) access to all DCs.
     Read-only against AD; makes changes on each DC's local filesystem and starts a
     local performance-monitoring service (Data Collector Set) on each DC.
+    Runs on Windows PowerShell 5.1 and PowerShell 7.x (Windows). WinRM is not used.
+    The deployment script on each DC runs under Windows PowerShell (powershell.exe).
+
+    Version 2.1 changes (2026-11-28):
+    - The remote launch used the [WMIClass] type accelerator, which does not
+      exist in PowerShell 7. It now calls Win32_Process.Create with
+      Invoke-CimMethod over a DCOM CIM session (no WinRM).
+    - New-Item no longer uses -LiteralPath (not a New-Item parameter; it
+      failed whenever the C:\PerfLogs\DC_Baseline folder did not exist, both
+      on this machine and inside the deployment script on the DC).
 #>
 
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
@@ -58,7 +68,7 @@ $result = [ordered]@{
 
 try {
     if (-not (Test-Path -LiteralPath $logFolder)) {
-        New-Item -ItemType Directory -LiteralPath $logFolder -Force | Out-Null
+        New-Item -ItemType Directory -Path $logFolder -Force | Out-Null
     }
     $result.FolderReady = $true
 
@@ -112,12 +122,23 @@ finally {
                 Remove-Item -LiteralPath $uncResultPath -Force -ErrorAction SilentlyContinue
             }
             if (-not (Test-Path -LiteralPath $uncLogFolder)) {
-                New-Item -ItemType Directory -LiteralPath $uncLogFolder -Force | Out-Null
+                New-Item -ItemType Directory -Path $uncLogFolder -Force | Out-Null
             }
             Set-Content -LiteralPath $uncScriptPath -Value $deployScriptContent -Encoding UTF8 -Force
 
-            $wmi = [WMIClass]"\\$DC\root\cimv2:Win32_Process"
-            $launch = $wmi.Create("powershell.exe -NonInteractive -ExecutionPolicy Bypass -File `"$remoteScriptPath`"")
+            # Win32_Process.Create over a DCOM CIM session. The [WMIClass]
+            # accelerator used before does not exist in PowerShell 7, and
+            # Invoke-CimMethod -ComputerName alone would use WSMan/WinRM.
+            $launch = $null
+            $cimSession = $null
+            try {
+                $cimSession = New-ADOKDcomCimSession -ComputerName $DC
+                $launch = Invoke-CimMethod -CimSession $cimSession -ClassName Win32_Process -MethodName Create `
+                    -Arguments @{ CommandLine = "powershell.exe -NonInteractive -ExecutionPolicy Bypass -File `"$remoteScriptPath`"" } -ErrorAction Stop
+            }
+            finally {
+                if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+            }
             if ($launch.ReturnValue -ne 0) {
                 Write-Warning "  [WARN] Could not launch deployment process on $DC (WMI ReturnValue: $($launch.ReturnValue))"
                 continue

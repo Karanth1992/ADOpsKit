@@ -14,7 +14,8 @@ function Get-ADArchitectureAssessment {
     function to each domain controller. They are not a full vulnerability scan
     and they do not test UDP or the full dynamic RPC range.
 
-    Service checks use WMI/DCOM through Get-WmiObject, not WinRM.
+    Service checks use WMI/DCOM through Get-CimInstance on an explicit DCOM
+    CIM session, not WinRM.
 
 .PARAMETER DomainName
     Optional AD DNS domain name. If omitted, the current logon domain is used.
@@ -67,12 +68,31 @@ function Get-ADArchitectureAssessment {
 .NOTES
     Author:   K Shankar R Karanth
     Website:  https://karanth.ovh
-    Version:  1.5
+    Version:  1.7
     Requires:
-    - Windows PowerShell 5.1
+    - Windows PowerShell 5.1 or PowerShell 7.x (Windows)
     - ActiveDirectory PowerShell module
     - GroupPolicy PowerShell module for GPO summary/deep WSUS GPO scan
     - WMI/DCOM and administrator rights on DCs for remote service checks
+
+    Version 1.7 changes (2026-11-28, tested on 5.1 and 7.7 against a live
+    two-DC domain):
+    - Bug fix: on PowerShell 7 the assessment halted before writing any
+      report. An empty section reached Export-Csv as a $null row; 5.1
+      skipped it, PowerShell 7 throws, and the trap stopped the run. Null
+      rows are now filtered before CSV export and HTML rendering.
+    - Service checks use Get-CimInstance over a DCOM CIM session instead of
+      Get-WmiObject (which only worked on PowerShell 7 through the hidden
+      Windows PowerShell compatibility fallback).
+    - CSV files keep a UTF-8 BOM on PowerShell 7 too, and -NoTypeInformation
+      is only passed on 5.1 (PowerShell 7.7 warns that it is obsolete).
+    - Bug fix (both versions): GPOs.csv UserVersion and ComputerVersion
+      were always blank because Gpo has no such properties. They now show
+      the real "AD n / SYSVOL n" numbers from .User / .Computer, read via
+      Invoke-ADOKWindowsPowerShell so they survive PowerShell 7's
+      compatibility layer.
+    - The header now matches $script:ScriptVersion (the header said 1.5
+      while the code reported 1.6).
 #>
 
     #requires -Version 5.1
@@ -109,7 +129,7 @@ function Get-ADArchitectureAssessment {
 
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
-    $script:ScriptVersion = '1.6'
+    $script:ScriptVersion = '1.7'
     $script:Findings = New-Object System.Collections.ArrayList
     $script:CollectionWarnings = New-Object System.Collections.ArrayList
     $script:QueryServer = $null
@@ -422,7 +442,9 @@ function Get-ADArchitectureAssessment {
             [string]$EmptyMessage = 'No data collected.'
         )
 
-        $rows = @($Data)
+        # @($null) is a one-element array; drop null rows so an empty
+        # section renders as empty instead of reading properties of $null.
+        $rows = @($Data | Where-Object { $null -ne $_ })
         if ((Get-ObjectCount $rows) -eq 0) {
             return "<p class='muted'>$([System.Net.WebUtility]::HtmlEncode($EmptyMessage))</p>"
         }
@@ -625,9 +647,25 @@ function Get-ADArchitectureAssessment {
             [string]$Path
         )
 
-        $rows = @($Data)
+        # Drop $null rows: @($null) is a one-element array. Windows PowerShell
+        # 5.1's Export-Csv skipped a $null row silently; PowerShell 7 throws
+        # "Cannot bind argument to parameter 'InputObject' because it is null",
+        # which the function-level trap turned into a halted assessment.
+        $rows = @($Data | Where-Object { $null -ne $_ })
         if ((Get-ObjectCount $rows) -gt 0) {
-            $rows | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
+            # Keep a BOM on both versions (PowerShell 7 'UTF8' has none, and
+            # Excel then misreads non-ASCII). Pass -NoTypeInformation only on
+            # 5.1; PowerShell 7 never writes type info and 7.7+ warns that the
+            # switch is obsolete.
+            $csvArgs = @{ LiteralPath = $Path }
+            if ($PSVersionTable.PSVersion.Major -ge 6) {
+                $csvArgs['Encoding'] = 'utf8BOM'
+            }
+            else {
+                $csvArgs['Encoding'] = 'UTF8'
+                $csvArgs['NoTypeInformation'] = $true
+            }
+            $rows | Export-Csv @csvArgs
         }
     }
 
@@ -674,7 +712,7 @@ function Get-ADArchitectureAssessment {
     $timestamp = $runStarted.ToString('yyyyMMdd_HHmmss')
     $runFolder = Join-Path $OutputFolder ("ADArchitectureAssessment_{0}" -f $timestamp)
 
-    New-Item -LiteralPath $runFolder -ItemType Directory -Force | Out-Null
+    New-Item -Path $runFolder -ItemType Directory -Force | Out-Null
 
     Write-Step ("Script version {0}" -f $script:ScriptVersion)
     if ($PSCommandPath) {
@@ -1235,8 +1273,34 @@ function Get-ADArchitectureAssessment {
     if ($groupPolicyAvailable) {
         try {
             $gpos = @(Get-GPO -All -Domain $domain.DNSRoot -Server $script:QueryServer)
+
+            # Gpo has no UserVersion/ComputerVersion properties (the columns were
+            # always blank); the versions are the nested .User / .Computer
+            # DSVersion and SysvolVersion. Nested objects do not survive
+            # PowerShell 7's compatibility layer, so read them where the real
+            # objects exist and return flat strings.
+            $gpoVersionMap = @{}
+            try {
+                $gpoVersions = @(Invoke-ADOKWindowsPowerShell -ModuleName GroupPolicy -ArgumentList $domain.DNSRoot, $script:QueryServer -ScriptBlock {
+                        param($GpoDomain, $GpoServer)
+                        Get-GPO -All -Domain $GpoDomain -Server $GpoServer -ErrorAction Stop | ForEach-Object {
+                            [pscustomobject]@{
+                                Id              = $_.Id.ToString().ToLower()
+                                UserVersion     = 'AD {0} / SYSVOL {1}' -f $_.User.DSVersion, $_.User.SysvolVersion
+                                ComputerVersion = 'AD {0} / SYSVOL {1}' -f $_.Computer.DSVersion, $_.Computer.SysvolVersion
+                            }
+                        }
+                    })
+                foreach ($gpoVersion in $gpoVersions) { $gpoVersionMap[[string]$gpoVersion.Id] = $gpoVersion }
+            }
+            catch {
+                Add-CollectionWarning -Area 'GPO' -Message "GPO version numbers could not be read: $($_.Exception.Message)"
+            }
+
             $gpoRows = @(
-                $gpos | Select-Object DisplayName, Id, Owner, GpoStatus, CreationTime, ModificationTime, UserVersion, ComputerVersion
+                $gpos | Select-Object DisplayName, Id, Owner, GpoStatus, CreationTime, ModificationTime,
+                    @{ Name = 'UserVersion'; Expression = { $v = $gpoVersionMap[$_.Id.ToString().ToLower()]; if ($v) { $v.UserVersion } } },
+                    @{ Name = 'ComputerVersion'; Expression = { $v = $gpoVersionMap[$_.Id.ToString().ToLower()]; if ($v) { $v.ComputerVersion } } }
             )
 
             $linkedGpoGuids = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -1391,7 +1455,16 @@ function Get-ADArchitectureAssessment {
             try {
                 $wmiResult = Invoke-ADOKWithTimeout -TimeoutMs $ServiceCheckTimeoutMs -ScriptBlock {
                     param($HostName)
-                    @(Get-WmiObject -Class Win32_Service -ComputerName $HostName -ErrorAction Stop)
+                    # Own runspace (for the timeout), so the DCOM CIM session
+                    # is opened inline; works on 5.1 and PowerShell 7, no WinRM.
+                    $cimSession = $null
+                    try {
+                        $cimSession = New-CimSession -ComputerName $HostName -SessionOption (New-CimSessionOption -Protocol Dcom) -ErrorAction Stop
+                        @(Get-CimInstance -CimSession $cimSession -ClassName Win32_Service -ErrorAction Stop)
+                    }
+                    finally {
+                        if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+                    }
                 } -ArgumentList @($dc.HostName)
 
                 if ($wmiResult.TimedOut) {

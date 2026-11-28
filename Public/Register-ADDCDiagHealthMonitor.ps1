@@ -117,10 +117,16 @@ function Register-ADDCDiagHealthMonitor {
 .NOTES
     Author:   K Shankar R Karanth
     Website:  https://karanth.ovh
-    Version:  1.0
+    Version:  1.1
     Requires: Run as Administrator, ADOpsKit module installed.
     Makes changes to the local Task Scheduler and filesystem. Does not
     touch Active Directory.
+    Runs on Windows PowerShell 5.1 and PowerShell 7.x (Windows). The
+    registered task runs Windows PowerShell (powershell.exe).
+
+    Version 1.1 changes (2026-11-28, tested with -WhatIf on 5.1 and 7.7):
+    - The local "am I a DC?" check used Get-WmiObject, which does not exist
+      in PowerShell 7. It now uses Get-CimInstance (local WMI, no WinRM).
 #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -184,7 +190,9 @@ function Register-ADDCDiagHealthMonitor {
     # DomainRole: 4 = Backup DC, 5 = Primary DC. WMI, not WinRM.
 
     try {
-        $domainRole = (Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop).DomainRole
+        # Local query; Get-CimInstance without -ComputerName uses local WMI
+        # (no WinRM). Get-WmiObject does not exist in PowerShell 7.
+        $domainRole = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).DomainRole
         if ($domainRole -in 4, 5) {
             Write-Warning "This computer appears to be a domain controller (DomainRole=$domainRole). Registering this recurring task here means this DC will carry the polling workload continuously, on top of its DC duties. Prefer running Register-ADDCDiagHealthMonitor from a non-DC host (member server, jump box, or monitoring VM) that queries the DCs remotely instead."
         }
@@ -208,7 +216,7 @@ function Register-ADDCDiagHealthMonitor {
 
     if (-not (Test-Path -LiteralPath $ScriptsFolder)) {
         if ($PSCmdlet.ShouldProcess($ScriptsFolder, 'Create scripts folder')) {
-            New-Item -ItemType Directory -LiteralPath $ScriptsFolder -Force | Out-Null
+            New-Item -ItemType Directory -Path $ScriptsFolder -Force | Out-Null
         }
     }
 

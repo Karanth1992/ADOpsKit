@@ -1,7 +1,7 @@
 # ADOpsKit
 
 [![PSScriptAnalyzer](https://github.com/Karanth1992/ADOpsKit/actions/workflows/pssa.yml/badge.svg)](https://github.com/Karanth1992/ADOpsKit/actions/workflows/pssa.yml)
-![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue?logo=powershell)
+![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-blue?logo=powershell)
 ![Platform](https://img.shields.io/badge/platform-Windows%20Server-lightgrey)
 [![PSGallery](https://img.shields.io/powershellgallery/v/ADOpsKit?label=PSGallery&logo=powershell)](https://www.powershellgallery.com/packages/ADOpsKit)
 [![PSGallery Downloads](https://img.shields.io/powershellgallery/dt/ADOpsKit?label=Downloads)](https://www.powershellgallery.com/packages/ADOpsKit)
@@ -19,6 +19,8 @@ Looking for other scripts? Standalone (non-module) AD scripts live in [powershel
 ```powershell
 Install-Module ADOpsKit
 ```
+
+Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows). Remote collection uses LDAP, SMB, RPC and WMI over DCOM — WinRM/PSRemoting is not required.
 
 ## Functions
 
@@ -45,6 +47,7 @@ Install-Module ADOpsKit
 
 | Version | Date | Changes |
 |---------|------|---------|
+| **1.6.0** | 2026-11-28 | Fixed a 1.5.1 regression that made 13 of 14 functions fail on first run (`New-Item -LiteralPath` is not a valid parameter). Added PowerShell 7 support: WMI calls now use CIM over DCOM (still no WinRM), and GroupPolicy/ADSync values are read so they are no longer blank on PowerShell 7. Fixed `Get-ADForestHealth` reporting replication as Passed while it was failing, and `Get-EntraConnectSyncStatus` not reporting a failed connector run. CI now enforces commands and syntax that exist on both 5.1 and 7. Full details: [CHANGELOG.md](CHANGELOG.md#160--2026-11-28) |
 | **1.5.2** | 2026-08-23 | Fixed `LicenseUri`/`ProjectUri` in the manifest pointing at the wrong repository (`powershell-scripts` instead of `ADOpsKit`); same fix applied to the help topic and usage guide. No functional changes. Full details: [CHANGELOG.md](CHANGELOG.md#152--2026-08-23) |
 | **1.5.1** | 2026-08-23 | Consistency/reliability follow-up. Converted every remaining `New-Item`/`Out-File` call from `-Path` to `-LiteralPath` across 14 files, completing the consistency pass started in 1.5.0. No functional changes. Full details: [CHANGELOG.md](CHANGELOG.md#151--2026-08-23) |
 | **1.5.0** | 2026-07-21 | Security/reliability release. Fixed `Get-EntraConnectSyncStatus` reading four properties that don't exist on the real ADSync object types — its sync-error detection never actually worked; rewritten to the real schema and its hidden WinRM dependency removed. Removed a hidden WinRM dependency in `Get-ADForestHealth`. Fixed `Get-DCDecommissionReadiness` crashing under strict checking and silently reporting "OK" for checks that failed to run. Added HTML-encoding of AD-sourced values in report output (stored-injection risk). Fixed XPath injection in `Get-AccountLockoutReport`. Rewrote `Enable-DCPerformanceBaseline`'s broken `logman` deployment. Fixed a leaked credential handle and non-fatal secrets-folder ACL failure in `Register-ADDCDiagHealthMonitor`. Fixed `Register-ADOpsKitScheduledTasks` performing live AD authentication under `-WhatIf`. Added atomic state-file writes to `Invoke-ADRealtimeHeartbeat`/`Test-ADDCDiagHealth`. Added `Set-StrictMode -Version Latest` and consistent `-LiteralPath` usage across every script. Full details: [CHANGELOG.md](CHANGELOG.md#150--2026-07-21) |

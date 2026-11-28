@@ -11,6 +11,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## ADOpsKit Module
 
+### [1.6.0] – 2026-11-28
+
+Every function was run as a module function against a live two-DC domain (Windows Server 2025) on both Windows PowerShell 5.1 and PowerShell 7.7, before and after these changes. Functions that make changes were run with `-WhatIf` only.
+
+#### Fixed
+- **Regression from 1.5.1, affects 1.5.1 and 1.5.2 on both 5.1 and 7:** the 1.5.1 "consistency pass" changed 19 `New-Item` calls to `-LiteralPath`, which is not a `New-Item` parameter on any PowerShell version. 13 of the 14 functions therefore failed with *"A parameter cannot be found that matches parameter name 'LiteralPath'"* whenever their output folder did not already exist, including every first run. All now use `-Path`; `New-Item` does not expand wildcards, so the intent of 1.5.1 is kept. The same mistake inside `Enable-DCPerformanceBaseline`'s deployment script (run on each DC) is fixed too.
+- `Get-ADForestHealth` — the *Replication* column only ran `dcdiag /test:ObjectsReplicated`, which kept showing *Passed* while inbound replication was failing 100% (repadmin error 8524). It now also runs `/test:Replications` and shows *Failed* if either test fails. On PowerShell 7, *Uptime* always showed *WMI Failure*; fixed (see below).
+- `Get-EntraConnectSyncStatus` — the global *Last Sync Result* showed only the single newest run, so an AD connector export ending in `completed-export-errors` went unreported whenever another connector's newer run succeeded. Each connector now reports its own latest run (`LastRunProfile`, `LastRunResult`, `LastRunStartUtc`, appended columns), and a connector whose latest run did not succeed is flagged.
+- `Get-ADArchitectureAssessment` — `GPOs.csv` *UserVersion* and *ComputerVersion* were always blank (`Gpo` has no such properties); they now show the real AD/SYSVOL version numbers. The header version (1.5) did not match the reported script version (1.6).
+- `Test-DCPortHealth` — printed *"All ports open on all domain controllers"* when DC discovery returned nothing, and *"Full results exported"* even when the export failed. Both fixed.
+- `Invoke-ADRealtimeHeartbeat` — an IP address passed to `-ComputerName` produced a bogus *Domain* value (`10.0.10.20` → `0.10.20`).
+- `Register-ADOpsKitScheduledTasks` — under `-WhatIf` the wizard still finished with *"Tasks registered under \ADOpsKit\"*. It now says nothing was created.
+- `Get-DCDecommissionReadiness` — a DC without the DNS role now reports *NotInstalled / OK* instead of a query failure.
+
+#### Added
+- **PowerShell 7 support.** Every function now runs on PowerShell 7 (Windows) as well as Windows PowerShell 5.1; the manifest declares `CompatiblePSEditions = @('Desktop', 'Core')`. Before, on PowerShell 7:
+  - `Get-ADArchitectureAssessment` halted before writing any report (an empty section reached `Export-Csv` as a `$null` row, which 5.1 skipped but 7 rejects).
+  - `Get-GPOInventoryWithSettings` stopped with *"The property 'Name' cannot be found"*.
+  - `Get-EntraConnectSyncStatus` failed with *"Could not load type 'System.Web.Util.Utf16StringValidator'"*.
+  - `Get-DCDecommissionReadiness` reported the DNS check as *FAIL* (`Get-Service -ComputerName` does not exist in 7).
+  - `Register-ADDCDiagHealthMonitor` failed (`Get-WmiObject` not found).
+  - `Get-ADForestHealth`, `Invoke-ADRealtimeHeartbeat`, `Get-InsecureLDAPBinds` and `Get-ADArchitectureAssessment` only reached WMI through PowerShell 7's hidden Windows PowerShell compatibility fallback, which returns deserialized objects (hence *WMI Failure* for uptime).
+- New internal helpers in `Private\Helpers.ps1`: `New-ADOKDcomCimSession` / `Get-ADOKCimInstance` (CIM over an explicit DCOM session — RPC TCP 135 + dynamic RPC, **never WinRM**; `Get-CimInstance -ComputerName` alone would use WSMan) and `Invoke-ADOKWindowsPowerShell` (runs GroupPolicy/ADSync calls inside the Windows PowerShell compatibility session on PowerShell 7 — a local `powershell.exe` child process, not WinRM — so nested values such as `Gpo.Computer`, `GPPermission.Trustee` and ADSync global settings are read from real objects).
+- CI: `.pssa.psd1` now enables `PSUseCompatibleCommands` and `PSUseCompatibleSyntax` for 5.1 and 7. Run against 1.5.2 these flag every `New-Item -LiteralPath`, `Get-WmiObject` and `Get-Service -ComputerName` call.
+- Tests: Pester tests that execute `Test-DCPortHealth` and `Get-InsecureLDAPBinds` with only AD discovery, reachability and the CIM query mocked (real folder creation, parsing and CSV export, no domain needed, run in CI). Run against 1.5.2 they fail with the `-LiteralPath` error.
+
+#### Changed
+- `Get-WmiObject`, `[WMIClass]` and `Get-Service -ComputerName` replaced with CIM over DCOM in `Get-ADForestHealth`, `Invoke-ADRealtimeHeartbeat`, `Get-InsecureLDAPBinds`, `Get-ADArchitectureAssessment`, `Get-DCDecommissionReadiness` (which now also passes `-Credential` to the DNS checks and runs `Get-DnsServerZone` over the same DCOM session instead of WSMan), `Enable-DCPerformanceBaseline` and `Register-ADDCDiagHealthMonitor`. Firewall requirements are unchanged.
+- CSV exports pass `-NoTypeInformation` only on 5.1 (PowerShell 7 never writes type information and 7.7 warns that the switch is obsolete). `Get-ADArchitectureAssessment` keeps a UTF-8 BOM on PowerShell 7 so Excel opens non-ASCII names correctly.
+- Scheduled tasks created by `Register-ADOpsKitScheduledTasks` and `Register-ADDCDiagHealthMonitor`, and the deployment script `Enable-DCPerformanceBaseline` runs on each DC, still use Windows PowerShell (`powershell.exe`).
+
 ### [1.5.2] – 2026-08-23
 
 #### Fixed

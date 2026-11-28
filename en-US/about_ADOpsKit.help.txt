@@ -96,7 +96,7 @@ FUNCTIONS
         Global Catalog status, and a readiness checklist.
 
 REQUIREMENTS
-    - Windows PowerShell 5.1 or later
+    - Windows PowerShell 5.1 or PowerShell 7 (Windows)
     - Domain Admin rights or equivalent
     - RSAT-AD-PowerShell for AD module functions
     - GPMC for GPO functions

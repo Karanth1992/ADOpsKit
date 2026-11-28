@@ -54,6 +54,10 @@ function Get-AccountLockoutReport {
 
     Set-StrictMode -Version Latest
 
+    # -NoTypeInformation only on 5.1: PowerShell 7 never writes type info and
+    # 7.7+ warns that the switch is obsolete.
+    $csvTypeInfo = if ($PSVersionTable.PSVersion.Major -lt 6) { @{ NoTypeInformation = $true } } else { @{} }
+
     # ============ FUNCTIONS ============
 
     function Remove-ExistingFile {
@@ -105,7 +109,7 @@ function Get-AccountLockoutReport {
 
     # ============ FILE PATHS ============
 
-    if (-not (Test-Path -LiteralPath $TempPath)) { New-Item -ItemType Directory -LiteralPath $TempPath -Force | Out-Null }
+    if (-not (Test-Path -LiteralPath $TempPath)) { New-Item -ItemType Directory -Path $TempPath -Force | Out-Null }
 
     $datePrefix      = Get-Date -Format 'yyyy-MM-dd'
     $fileLockList    = "$TempPath\${datePrefix}_List_of_locked_users.txt"
@@ -149,7 +153,7 @@ function Get-AccountLockoutReport {
                 Select-Object TimeCreated,
                     @{ Name = 'User Name';    Expression = { $_.Properties[0].Value } },
                     @{ Name = 'Source Host';  Expression = { $_.Properties[1].Value } } |
-                Export-Csv -LiteralPath $fileLockCsvTemp -Append -NoTypeInformation -Force
+                Export-Csv -LiteralPath $fileLockCsvTemp -Append @csvTypeInfo -Force
         }
         catch {
             Write-ProgressInfo "Error processing $user : $_" -Color Red
@@ -184,7 +188,7 @@ tr:nth-child(even) td { background:#f8f8fc; }
         if (Test-Path -LiteralPath $fileLockCsvTemp) {
             Import-Csv -LiteralPath $fileLockCsvTemp |
                 Sort-Object 'User Name' |
-                Export-Csv -LiteralPath $fileLockCsvSort -NoTypeInformation
+                Export-Csv -LiteralPath $fileLockCsvSort @csvTypeInfo
 
             Import-Csv -LiteralPath $fileLockCsvSort |
                 ConvertTo-Html -Head $htmlHead -Body $htmlBody |
