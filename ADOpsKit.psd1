@@ -11,10 +11,12 @@
 RootModule = 'ADOpsKit.psm1'
 
 # Version number of this module.
-ModuleVersion = '1.5.2'
+ModuleVersion = '1.6.0'
 
-# Supported PSEditions
-# CompatiblePSEditions = @()
+# Supported PSEditions. Every function is tested on Windows PowerShell 5.1
+# (Desktop) and PowerShell 7 (Core) on Windows; CI enforces commands and syntax
+# available on both (PSUseCompatibleCommands / PSUseCompatibleSyntax).
+CompatiblePSEditions = @('Desktop', 'Core')
 
 # ID used to uniquely identify this module
 GUID = '945d97ae-d509-4243-88ba-dbee505dd0b2'
@@ -121,7 +123,7 @@ PrivateData = @{
         # IconUri = ''
 
         # ReleaseNotes of this module
-        ReleaseNotes = 'v1.5.2 - Metadata fix. LicenseUri and ProjectUri in the module manifest incorrectly pointed at the companion powershell-scripts repository instead of this one; both now point at github.com/Karanth1992/ADOpsKit, which holds this module''s own LICENSE and source. The same wrong-repo link was also fixed in the about_ADOpsKit help topic and the usage guide. No functional module changes.'
+        ReleaseNotes = 'v1.6.0 - Fixes a 1.5.1/1.5.2 regression and adds PowerShell 7 support. (1) 1.5.1 changed New-Item calls to -LiteralPath, which is not a New-Item parameter, so 13 of 14 functions failed on Windows PowerShell 5.1 and PowerShell 7 whenever their output folder did not already exist; all now use -Path (New-Item does not expand wildcards). (2) Every function now runs on PowerShell 7: Get-WmiObject, [WMIClass] and Get-Service -ComputerName were replaced with CIM over an explicit DCOM session (still no WinRM); GroupPolicy and ADSync calls run inside the Windows PowerShell compatibility session so nested values are no longer blank; Get-ADArchitectureAssessment no longer halts on an empty section. (3) Further fixes: Get-ADForestHealth Replication column now runs dcdiag /test:Replications and shows Failed when replication fails; Get-EntraConnectSyncStatus reports each connector''s latest run result; Get-ADArchitectureAssessment GPO version columns were always blank; Test-DCPortHealth no longer reports all ports open when no DC was found. CI now runs PSScriptAnalyzer compatibility rules for 5.1 and 7, plus Pester tests that execute functions with mocked AD. See CHANGELOG.md.'
 
     } # End of PSData hashtable
 

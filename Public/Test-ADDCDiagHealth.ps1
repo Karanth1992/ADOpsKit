@@ -167,6 +167,10 @@ function Test-ADDCDiagHealth {
     )
 
     Set-StrictMode -Version Latest
+
+    # -NoTypeInformation only on 5.1: PowerShell 7 never writes type info and
+    # 7.7+ warns that the switch is obsolete.
+    $csvTypeInfo = if ($PSVersionTable.PSVersion.Major -lt 6) { @{ NoTypeInformation = $true } } else { @{} }
     $ErrorActionPreference = 'Stop'
 
     if ($SmtpServer -and (-not $From -or -not $To)) {
@@ -264,7 +268,7 @@ function Test-ADDCDiagHealth {
 
     $stateDir = Split-Path -Path $StateFilePath -Parent
     if ($stateDir -and -not (Test-Path -LiteralPath $stateDir)) {
-        New-Item -ItemType Directory -LiteralPath $stateDir -Force | Out-Null
+        New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
     }
 
     $previousState = @{}
@@ -475,7 +479,7 @@ $($rowsHtml -join "`n")
 
         $logDir = Split-Path -Path $AlertLogPath -Parent
         if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
-            New-Item -ItemType Directory -LiteralPath $logDir -Force | Out-Null
+            New-Item -ItemType Directory -Path $logDir -Force | Out-Null
         }
         $alertItems | ForEach-Object {
             [PSCustomObject]@{
@@ -488,7 +492,7 @@ $($rowsHtml -join "`n")
                 IsRecovery        = $_.IsRecovery
                 IsReminder        = $_.IsReminder
             }
-        } | Export-Csv -LiteralPath $AlertLogPath -NoTypeInformation -Append
+        } | Export-Csv -LiteralPath $AlertLogPath @csvTypeInfo -Append
 
         if ($SmtpServer) {
             if ($PSCmdlet.ShouldProcess(($To -join ', '), "Send DC health alert email ($severity)")) {

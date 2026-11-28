@@ -36,8 +36,16 @@ function Get-InsecureLDAPBinds {
 .NOTES
     Author:   K Shankar R Karanth
     Website:  https://karanth.ovh
-    Version:  1.0
-    Run as Domain Admin or equivalent with WMI access to all DCs.
+    Version:  1.1
+    Run as Domain Admin or equivalent with WMI/DCOM access to all DCs
+    (RPC TCP 135 + dynamic RPC). WinRM is not used.
+    Runs on Windows PowerShell 5.1 and PowerShell 7.x (Windows).
+
+    Version 1.1 changes (2026-11-28, tested on 5.1 and 7.7):
+    - Get-WmiObject replaced with CIM over an explicit DCOM session
+      (Get-ADOKCimInstance). TimeGenerated is now compared as [datetime]
+      directly; the ManagementDateTimeConverter step only worked with the
+      WMI string form.
 #>
 
     [CmdletBinding()]
@@ -53,7 +61,7 @@ function Get-InsecureLDAPBinds {
     $since      = (Get-Date).AddHours(-$Hours)
 
     if (-not (Test-Path -LiteralPath $OutputPath)) {
-        New-Item -ItemType Directory -LiteralPath $OutputPath | Out-Null
+        New-Item -ItemType Directory -Path $OutputPath | Out-Null
     }
 
     $DomainControllers    = Get-ADDomainController -Filter *
@@ -77,12 +85,11 @@ function Get-InsecureLDAPBinds {
 
         try {
             $wmiQuery = "SELECT * FROM Win32_NTLogEvent WHERE Logfile='Directory Service' AND EventCode=2889"
-            $Events   = Get-WmiObject -ComputerName $ComputerName -Query $wmiQuery -ErrorAction Stop
+            # CIM over DCOM (no WinRM); works on 5.1 and PowerShell 7.
+            $Events   = @(Get-ADOKCimInstance -ComputerName $ComputerName -Query $wmiQuery)
 
-            $FilteredEvents = $Events | Where-Object {
-                $dt = [System.Management.ManagementDateTimeConverter]::ToDateTime($_.TimeGenerated)
-                $dt -ge $since
-            }
+            # CIM returns TimeGenerated as [datetime]; no DMTF conversion needed.
+            $FilteredEvents = @($Events | Where-Object { $_.TimeGenerated -ge $since })
         }
         catch {
             Write-Warning "WMI query failed for $ComputerName : $_"
@@ -157,7 +164,9 @@ function Get-InsecureLDAPBinds {
     $outputFile = Join-Path $OutputPath "${dateString}_InsecureLDAPBinds.csv"
 
     if ($AllInsecureLDAPBinds.Count -gt 0) {
-        $AllInsecureLDAPBinds | Export-Csv -NoTypeInformation -LiteralPath $outputFile
+        # -NoTypeInformation only on 5.1; PowerShell 7.7+ warns it is obsolete.
+        $csvTypeInfo = if ($PSVersionTable.PSVersion.Major -lt 6) { @{ NoTypeInformation = $true } } else { @{} }
+        $AllInsecureLDAPBinds | Export-Csv @csvTypeInfo -LiteralPath $outputFile
         Write-Host "$($AllInsecureLDAPBinds.Count) record(s) saved to $outputFile"
     }
     else {

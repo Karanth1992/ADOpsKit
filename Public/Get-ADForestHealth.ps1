@@ -39,10 +39,24 @@ function Get-ADForestHealth {
 .NOTES
     Author:   K Shankar R Karanth
     Website:  https://karanth.ovh
-    Version:  9.0
+    Version:  9.1
     Created:  26-02-2026
     Run as Domain Admin or equivalent with WMI/DCOM access to all domain
     controllers. WinRM/PSRemoting is not used.
+    Runs on Windows PowerShell 5.1 and PowerShell 7.x (Windows).
+
+    Version 9.1 changes (2026-11-28, tested on 5.1 and 7.7 against a live
+    two-DC domain):
+    - Get-WmiObject replaced with CIM over an explicit DCOM session
+      (Get-ADOKCimInstance). On PowerShell 7 Get-WmiObject only worked via
+      the hidden Windows PowerShell compatibility fallback, which returns
+      deserialized objects, so Uptime always showed "WMI Failure"
+      (ConvertToDateTime() does not exist on them). CIM returns
+      LastBootUpTime as [datetime] directly.
+    - The Replication column now also runs dcdiag /test:Replications and
+      shows Failed if either replication test fails. ObjectsReplicated on
+      its own kept showing Passed while inbound replication was failing
+      100% (repadmin error 8524).
 
     To enable email reporting, uncomment the Send-MailMessage
     block at the bottom and update $smtpsettings.
@@ -79,7 +93,7 @@ function Get-ADForestHealth {
 
     # ========== DATA COLLECTION SCRIPTBLOCK ==========
     # Invoked locally per domain. Every remote touchpoint inside
-    # (Dcdiag /s:, Get-WmiObject -ComputerName) targets DCs directly
+    # (Dcdiag /s:, CIM over a DCOM session) targets DCs directly
     # and does not require WinRM/PSRemoting.
 
     $domainHealthScriptBlock = {
@@ -96,8 +110,9 @@ function Get-ADForestHealth {
             param($ComputerName)
             if (-not (Test-Connection $ComputerName -Count 1 -Quiet)) { return 'Fail' }
             try {
-                $os       = Get-WmiObject Win32_OperatingSystem -ComputerName $ComputerName -ErrorAction Stop
-                $lastBoot = $os.ConvertToDateTime($os.LastBootUpTime)
+                $os       = Get-ADOKCimInstance -ComputerName $ComputerName -ClassName Win32_OperatingSystem
+                # CIM returns LastBootUpTime as [datetime]; no ConvertToDateTime().
+                $lastBoot = $os.LastBootUpTime
                 return (New-TimeSpan -Start $lastBoot -End (Get-Date)).Days
             }
             catch { return 'WMI Failure' }
@@ -114,6 +129,7 @@ function Get-ADForestHealth {
                 KnowsOfRoleHolders = $null
                 NetLogons          = $null
                 ObjectsReplicated  = $null
+                Replications       = $null
             }
 
             if (-not (Test-Connection $ComputerName -Count 1 -Quiet)) {
@@ -130,7 +146,10 @@ function Get-ADForestHealth {
                 '/test:KccEvent',
                 '/test:KnowsOfRoleHolders',
                 '/test:NetLogons',
-                '/test:ObjectsReplicated'
+                '/test:ObjectsReplicated',
+                # Replications checks real inbound replication status; on its
+                # own ObjectsReplicated passes while replication is failing.
+                '/test:Replications'
             )
 
             $dcdiagOutput = (Dcdiag.exe @params) -split '[\r\n]'
@@ -160,9 +179,9 @@ function Get-ADForestHealth {
             param($ComputerName)
             if (-not (Test-Connection $ComputerName -Count 1 -Quiet)) { return 'Fail' }
             try {
-                $os     = Get-WmiObject Win32_OperatingSystem -ComputerName $ComputerName -ErrorAction Stop
-                $drive  = Get-WmiObject Win32_LogicalDisk -ComputerName $ComputerName `
-                            -Filter "DeviceID='$($os.SystemDrive)'" -ErrorAction Stop
+                $os     = Get-ADOKCimInstance -ComputerName $ComputerName -ClassName Win32_OperatingSystem
+                $drive  = Get-ADOKCimInstance -ComputerName $ComputerName -ClassName Win32_LogicalDisk `
+                            -Filter "DeviceID='$($os.SystemDrive)'"
                 return [math]::Round($drive.FreeSpace / 1GB, 2)
             }
             catch { return 'WMI Failure' }
@@ -172,7 +191,7 @@ function Get-ADForestHealth {
             param($ComputerName)
             if (-not (Test-Connection $ComputerName -Count 1 -Quiet)) { return 'Fail' }
             try {
-                $avg = Get-WmiObject Win32_Processor -ComputerName $ComputerName -ErrorAction Stop |
+                $avg = Get-ADOKCimInstance -ComputerName $ComputerName -ClassName Win32_Processor |
                        Measure-Object -Property LoadPercentage -Average |
                        Select-Object -ExpandProperty Average
                 return [math]::Round($avg, 2)
@@ -184,7 +203,7 @@ function Get-ADForestHealth {
             param($ComputerName)
             if (-not (Test-Connection $ComputerName -Count 1 -Quiet)) { return 'Fail' }
             try {
-                $os    = Get-WmiObject Win32_OperatingSystem -ComputerName $ComputerName -ErrorAction Stop
+                $os    = Get-ADOKCimInstance -ComputerName $ComputerName -ClassName Win32_OperatingSystem
                 $used  = $os.TotalVisibleMemorySize - $os.FreePhysicalMemory
                 return [math]::Round(($used / $os.TotalVisibleMemorySize) * 100, 2)
             }
@@ -204,7 +223,10 @@ function Get-ADForestHealth {
                 'DCDIAG: KccEvent'     = $diag.KccEvent
                 'DCDIAG: FSMO'         = $diag.KnowsOfRoleHolders
                 'DCDIAG: NetLogons'    = $diag.NetLogons
-                'Replication'          = $diag.ObjectsReplicated
+                # Failed if either dcdiag replication test failed.
+                'Replication'          = if ($diag.Replications -eq 'Failed' -or $diag.ObjectsReplicated -eq 'Failed') { 'Failed' }
+                                         elseif ($diag.Replications -eq 'Passed' -and $diag.ObjectsReplicated -eq 'Passed') { 'Passed' }
+                                         else { $diag.Replications }
                 'OS Free Space (GB)'   = Get-DCOSDriveFreeSpaceGB $dc.HostName
                 'CPU Usage (%)'        = Get-DCCPUUsage           $dc.HostName
                 'Memory Usage (%)'     = Get-DCMemoryUsage        $dc.HostName
@@ -304,7 +326,7 @@ function Get-ADForestHealth {
     <tr><td>KccEvent</td><td>Checks KCC event log for replication topology errors.</td></tr>
     <tr><td>FSMO</td><td>Confirms the DC knows all FSMO role holders.</td></tr>
     <tr><td>NetLogons</td><td>Validates the secure channel via Netlogon.</td></tr>
-    <tr><td>Replication</td><td>Confirms AD objects replicate correctly.</td></tr>
+    <tr><td>Replication</td><td>dcdiag Replications + ObjectsReplicated. Failed if inbound replication is failing or objects are not replicated.</td></tr>
     <tr><td>OS Free Space (GB)</td><td>Available disk space on the system drive.</td></tr>
     <tr><td>CPU Usage (%)</td><td>Current CPU utilisation. Warn >75%, Fail >90%.</td></tr>
     <tr><td>Memory Usage (%)</td><td>Current RAM utilisation. Warn >75%, Fail >90%.</td></tr>
@@ -358,7 +380,7 @@ function Get-ADForestHealth {
 
     # ========== OUTPUT ==========
 
-    if (-not (Test-Path -LiteralPath $OutputFolder)) { New-Item -LiteralPath $OutputFolder -ItemType Directory -Force | Out-Null }
+    if (-not (Test-Path -LiteralPath $OutputFolder)) { New-Item -Path $OutputFolder -ItemType Directory -Force | Out-Null }
     $htmlBody | Out-File -LiteralPath $outFile -Encoding UTF8
     Write-Host "Report written to: $outFile" -ForegroundColor Green
 

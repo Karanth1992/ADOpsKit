@@ -38,9 +38,20 @@
     .NOTES
         Author:   K Shankar R Karanth
         Website:  https://karanth.ovh
-        Version:  1.0
+        Version:  1.1
         Run this from a machine with RSAT installed and Domain Admin (or delegated read) rights.
         The account running this script needs remote event log access on the target DC.
+        Runs on Windows PowerShell 5.1 and PowerShell 7.x (Windows). WinRM is not used.
+
+        Version 1.1 changes (2026-11-28, tested on 5.1 and 7.7):
+        - The DNS role check used Get-Service -ComputerName, which does not
+          exist in PowerShell 7, so section 5 always reported "DNS Query FAIL"
+          and the checklist said UNKNOWN. It now reads Win32_Service over a
+          DCOM CIM session and honours -Credential.
+        - Get-DnsServerZone now reuses that DCOM session (-CimSession). With
+          -ComputerName it defaulted to WSMan/WinRM.
+        - A DC without the DNS role now reports NotInstalled / OK instead of
+          a query failure.
     #>
 
     [CmdletBinding()]
@@ -126,7 +137,7 @@
     $Results    = [ordered]@{}   # Accumulates all findings
 
     if (-not (Test-Path -LiteralPath $OutputPath)) {
-        New-Item -ItemType Directory -LiteralPath $OutputPath -Force | Out-Null
+        New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
     }
 
     Write-Host "`n  DC Pre-Decommission Readiness Scanner" -ForegroundColor Magenta
@@ -307,9 +318,18 @@
 
     Write-Section "5. DNS Role & Zone Hosting"
 
+    # Get-Service -ComputerName does not exist in PowerShell 7, and both
+    # Get-CimInstance -ComputerName and Get-DnsServerZone -ComputerName default
+    # to WSMan/WinRM. One explicit DCOM CIM session serves both queries.
+    # $dnsService keeps the shape the checklist below expects: $null when the
+    # query failed, otherwise an object with a Status of Running / Stopped /
+    # NotInstalled.
     $dnsService = $null
+    $dnsCimSession = $null
     try {
-        $dnsService = Get-Service -ComputerName $DCName -Name DNS -ErrorAction Stop
+        $dnsCimSession = New-ADOKDcomCimSession -ComputerName $DCName -Credential $Credential
+        $dnsWmi = Get-CimInstance -CimSession $dnsCimSession -ClassName Win32_Service -Filter "Name='DNS'" -ErrorAction Stop
+        $dnsService = [pscustomobject]@{ Status = if ($dnsWmi) { [string]$dnsWmi.State } else { 'NotInstalled' } }
         $dnsStatus  = if ($dnsService.Status -eq "Running") { "WARN" } else { "OK" }
         Write-Check "DNS Server Service" $dnsStatus $dnsService.Status
 
@@ -317,7 +337,7 @@
             Write-Host "  *** This DC is running DNS. Verify zone replication and remove from client DNS settings before decommission. ***" -ForegroundColor Yellow
 
             # Get zones hosted on this DC
-            $zones = Get-DnsServerZone -ComputerName $DCName -ErrorAction Stop |
+            $zones = Get-DnsServerZone -CimSession $dnsCimSession -ErrorAction Stop |
                 Select-Object ZoneName, ZoneType, IsDsIntegrated, IsAutoCreated, ReplicationScope
             $zones | ForEach-Object {
                 Write-Check "Zone: $($_.ZoneName)" "INFO" "Type=$($_.ZoneType) DSIntegrated=$($_.IsDsIntegrated)"
@@ -327,6 +347,9 @@
     }
     catch {
         Write-Check "DNS Query" "FAIL" $_.Exception.Message
+    }
+    finally {
+        if ($dnsCimSession) { Remove-CimSession -CimSession $dnsCimSession }
     }
 
     #endregion

@@ -223,6 +223,18 @@ function Invoke-ADRealtimeHeartbeat {
         Website:  https://karanth.ovh
         Version:  1.1
 
+        ADOpsKit 1.6.0 changes (2026-11-28, tested on 5.1 and 7.7 against a
+        live two-DC domain; script version stays 1.1 so report file names and
+        history retention are unchanged):
+        - Service checks use Get-CimInstance over an explicit DCOM CIM
+          session instead of Get-WmiObject. On PowerShell 7 Get-WmiObject
+          only worked through the hidden Windows PowerShell compatibility
+          fallback (deserialized objects).
+        - Resolve-ExceptionStatus also recognises the CIM 'Access denied' /
+          0x80070005 wording, so permission failures still report as Warn.
+        - An IP address passed to -ComputerName no longer produces a bogus
+          Domain value (10.0.10.20 -> "0.10.20").
+
         Version 1.1 changes:
         - Fixed a crash on every run without -SlackWebhookUrl configured:
           Assert-Configuration and Send-SlackAlertMessage both declared their
@@ -271,7 +283,8 @@ function Invoke-ADRealtimeHeartbeat {
         Collection methods:
         - ActiveDirectory module cmdlets for discovery
         - Direct TCP socket checks from the monitoring host
-        - WMI/DCOM through `Get-WmiObject` for service-state checks
+        - WMI/DCOM through `Get-CimInstance` on a DCOM CIM session for
+          service-state checks
         - SMB path checks for `SYSVOL` and `NETLOGON`
 
         Safety:
@@ -424,7 +437,7 @@ function Invoke-ADRealtimeHeartbeat {
         )
 
         if (-not (Test-Path -LiteralPath $Path)) {
-            New-Item -LiteralPath $Path -ItemType Directory -Force | Out-Null
+            New-Item -Path $Path -ItemType Directory -Force | Out-Null
         }
     }
 
@@ -532,9 +545,12 @@ function Invoke-ADRealtimeHeartbeat {
                     continue
                 }
 
+                # Domain only from a host name; an IP such as 10.0.10.20 used to
+                # yield the bogus domain "0.10.20".
                 $domainValue = ''
-                if ($name -match '\.') {
-                    $domainValue = ($name -split '\.', 2)[1]
+                $parsedAddress = $null
+                if ($name -match '\.' -and -not [System.Net.IPAddress]::TryParse($name.Trim(), [ref]$parsedAddress)) {
+                    $domainValue = ($name.Trim() -split '\.', 2)[1]
                 }
 
                 $targets.Add([pscustomobject]@{
@@ -662,7 +678,8 @@ function Invoke-ADRealtimeHeartbeat {
             [string]$Message
         )
 
-        if ($Message -match 'access is denied|unauthorized') {
+        # 'access denied' / 0x80070005 cover the CIM wording.
+        if ($Message -match 'access is denied|access denied|unauthorized|0x80070005') {
             return 'Warn'
         }
 
@@ -744,7 +761,17 @@ function Invoke-ADRealtimeHeartbeat {
 
         $probe = Invoke-ADOKWithTimeout -TimeoutMs $TimeoutMs -ArgumentList @($ComputerName, $filter) -ScriptBlock {
             param($TargetComputerName, $WmiFilter)
-            Get-WmiObject -Class Win32_Service -ComputerName $TargetComputerName -Filter $WmiFilter -ErrorAction Stop
+            # Runs in its own runspace (for the timeout), where ADOpsKit's
+            # private helpers are not visible, so the DCOM CIM session is
+            # opened inline. Works on 5.1 and PowerShell 7 without WinRM.
+            $cimSession = $null
+            try {
+                $cimSession = New-CimSession -ComputerName $TargetComputerName -SessionOption (New-CimSessionOption -Protocol Dcom) -ErrorAction Stop
+                Get-CimInstance -CimSession $cimSession -ClassName Win32_Service -Filter $WmiFilter -ErrorAction Stop
+            }
+            finally {
+                if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+            }
         }
 
         if ($probe.TimedOut) {
@@ -880,7 +907,7 @@ function Invoke-ADRealtimeHeartbeat {
 
         # Skip the SMB share checks and WMI/DCOM service checks entirely when the
         # baseline TCP port they depend on already failed. Get-Item on a UNC path
-        # and Get-WmiObject have no reachability short-circuit of their own, so
+        # and the CIM/DCOM service query have no reachability short-circuit of their own, so
         # attempting them against an already-unreachable DC would just add a
         # second, redundant multi-second stall on top of the TCP timeout that
         # already proved the point - directly working against the 30-60 second

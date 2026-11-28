@@ -384,3 +384,152 @@ function Invoke-ADOKWithTimeout {
         ErrorMessages = @($errorMessages)
     }
 }
+
+# ---------------------------------------------------------------------------
+# WMI over DCOM that works on Windows PowerShell 5.1 and PowerShell 7
+# (replaces Get-WmiObject / [WMIClass] / Get-Service -ComputerName, which do
+# not exist in PowerShell 7; Get-CimInstance -ComputerName alone would use
+# WSMan/WinRM, which ADOpsKit avoids)
+# ---------------------------------------------------------------------------
+
+function New-ADOKDcomCimSession {
+    <#
+    .SYNOPSIS
+        Opens a CIM session to a computer over DCOM (RPC TCP 135 + dynamic
+        RPC), never WSMan/WinRM.
+    .DESCRIPTION
+        The caller owns the session and must close it with Remove-CimSession,
+        typically in a finally block. Use Get-ADOKCimInstance for a one-off
+        query that opens and closes its own session.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ComputerName,
+
+        [System.Management.Automation.PSCredential]$Credential
+    )
+    Set-StrictMode -Version Latest
+
+    $sessionArgs = @{
+        ComputerName  = $ComputerName
+        SessionOption = New-CimSessionOption -Protocol Dcom
+        ErrorAction   = 'Stop'
+    }
+    if ($Credential) { $sessionArgs['Credential'] = $Credential }
+    New-CimSession @sessionArgs
+}
+
+function Get-ADOKCimInstance {
+    <#
+    .SYNOPSIS
+        Runs one WMI class or WQL query against a computer over DCOM and
+        returns the CIM instances.
+    .DESCRIPTION
+        Opens a DCOM CIM session, queries, and always closes the session.
+        CIM returns real types (for example LastBootUpTime and TimeGenerated
+        are [datetime]), so callers must not use WMI-only methods such as
+        ConvertToDateTime().
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ComputerName,
+
+        [string]$ClassName,
+
+        [string]$Filter,
+
+        [string]$Query,
+
+        [string]$Namespace = 'root/cimv2',
+
+        [System.Management.Automation.PSCredential]$Credential
+    )
+    Set-StrictMode -Version Latest
+
+    if (-not $ClassName -and -not $Query) {
+        throw 'Get-ADOKCimInstance requires -ClassName or -Query.'
+    }
+
+    $cimSession = $null
+    try {
+        $cimSession = New-ADOKDcomCimSession -ComputerName $ComputerName -Credential $Credential
+        $queryArgs = @{ CimSession = $cimSession; Namespace = $Namespace; ErrorAction = 'Stop' }
+        if ($Query) {
+            $queryArgs['Query'] = $Query
+        }
+        else {
+            $queryArgs['ClassName'] = $ClassName
+            if ($Filter) { $queryArgs['Filter'] = $Filter }
+        }
+        Get-CimInstance @queryArgs
+    }
+    finally {
+        if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Windows PowerShell-only modules (GroupPolicy, ADSync) on PowerShell 7
+# ---------------------------------------------------------------------------
+
+function Invoke-ADOKWindowsPowerShell {
+    <#
+    .SYNOPSIS
+        Runs a script block that uses a Windows PowerShell-only module where
+        that module's objects are intact, and returns its (flat) output.
+    .DESCRIPTION
+        GroupPolicy and ADSync have no native PowerShell 7 build. PowerShell 7
+        loads them in the Windows PowerShell compatibility session
+        ("WinPSCompatSession": a local powershell.exe child process on a
+        process pipe - not WinRM) and returns deserialized objects in which
+        nested properties (Gpo.Computer, GPPermission.Trustee, Som.GpoLinks,
+        ADSync global settings) are only type-name strings.
+
+        On PowerShell 7 this helper imports the module through the
+        compatibility layer and runs the script block INSIDE that session, so
+        it can read nested properties and must return flat values. On Windows
+        PowerShell 5.1 it imports the module normally and runs the block
+        in-process. Either way the block sees real module objects.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseCompatibleCommands', '',
+        Justification = 'Import-Module -UseWindowsPowerShell is only called inside the PSEdition -eq Core branch, i.e. on PowerShell 7, where it exists.')]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ModuleName,
+
+        [Parameter(Mandatory = $true)]
+        [scriptblock]$ScriptBlock,
+
+        [AllowEmptyCollection()]
+        [object[]]$ArgumentList = @()
+    )
+    Set-StrictMode -Version Latest
+
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        Import-Module -Name $ModuleName -UseWindowsPowerShell -ErrorAction Stop -WarningAction SilentlyContinue
+        $compatSession = Get-PSSession -Name 'WinPSCompatSession' -ErrorAction SilentlyContinue |
+            Where-Object { $_.State -eq 'Opened' } |
+            Select-Object -First 1
+        if (-not $compatSession) {
+            throw "PowerShell 7: the Windows PowerShell compatibility session for module '$ModuleName' is not available."
+        }
+        # The block is rebuilt from its text inside the session (script blocks
+        # do not cross a session boundary as code), after importing the module
+        # there; its param() block stays first and receives $ArgumentList.
+        $compatRunner = {
+            param($InnerModuleName, $InnerBlockText, $InnerArgs)
+            Import-Module -Name $InnerModuleName -ErrorAction Stop
+            & ([scriptblock]::Create($InnerBlockText)) @InnerArgs
+        }
+        return Invoke-Command -Session $compatSession -ScriptBlock $compatRunner -ArgumentList $ModuleName, $ScriptBlock.ToString(), $ArgumentList
+    }
+
+    Import-Module -Name $ModuleName -ErrorAction Stop
+    return & $ScriptBlock @ArgumentList
+}
