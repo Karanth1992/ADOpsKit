@@ -19,8 +19,9 @@ Every script and function in this repo follows the same baseline:
   where appropriate.
 - No aliases — full cmdlet names (`Where-Object`, not `?` or `where`).
 - No PowerShell remoting / WinRM dependency. Remote AD/DC collection uses
-  `Get-WmiObject` (WMI/DCOM), LDAP, or the `ActiveDirectory`/`GroupPolicy`
-  modules — not `Invoke-Command`.
+  CIM over an explicit DCOM session (`New-ADOKDcomCimSession` /
+  `Get-ADOKCimInstance`), LDAP, SMB, or the `ActiveDirectory`/`GroupPolicy`
+  modules — never `Invoke-Command` or bare `Get-CimInstance -ComputerName`.
 - Comment-based help on every function: `.SYNOPSIS`, `.DESCRIPTION`, one
   `.PARAMETER` per parameter, at least one `.EXAMPLE`, and `.NOTES` stating
   whether the function is read-only or makes changes, required modules, and

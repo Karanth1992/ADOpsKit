@@ -35,11 +35,14 @@ Connect administration. Relevant risk areas when reviewing or reporting:
   service account; saved configuration files never contain passwords.
 - **Read-only vs. mutating functions** — most functions are read-only against
   Active Directory. `Enable-DCPerformanceBaseline`,
-  `Register-ADOpsKitScheduledTasks`, and `Register-ADDCDiagHealthMonitor` make
-  changes; the latter two support `-WhatIf`/`-Confirm`. Each function's
-  `.NOTES` help section states which category it falls into.
-- **No WinRM dependency** — remote collection uses WMI/DCOM and LDAP, not
-  PowerShell remoting, by design. Flag anything that would change this.
+  `Register-ADOpsKitScheduledTasks`, `Register-ADDCDiagHealthMonitor`,
+  `Install-ADComputerUpdate`, and `Restart-ADComputerPendingReboot` make
+  changes and support `-WhatIf`/`-Confirm` (`Get-ADUpdateComplianceReport` is
+  read-only against AD/endpoints; email sending is gated by `ShouldProcess`).
+  Each function's `.NOTES` help section states which category it falls into.
+- **No WinRM dependency** — remote collection uses CIM over explicit DCOM
+  sessions, LDAP, SMB, and native CLI tools, not PowerShell remoting, by design.
+  Flag anything that would change this.
 
 Injection, privilege-escalation, and credential-exposure issues are all in
 scope even if they require local administrative access to exploit.
