@@ -6,7 +6,7 @@
 flowchart LR
     subgraph INSTALL["📦 Install"]
         PSG["PowerShell Gallery\nInstall-Module ADOpsKit"]
-        MOD["ADOpsKit Module\n14 functions"]
+        MOD["ADOpsKit Module\n17 functions"]
         PSG --> MOD
     end
 
@@ -122,6 +122,9 @@ flowchart TD
 | `Get-ADReplicationTopologyDiagram` | Weekly Sun 02:45 | `yyyy-MM-dd_ADReplicationTopology.html` |
 | `Enable-DCPerformanceBaseline` | Manual | Binary `.blg` perf logs on each DC |
 | `Register-ADOpsKitScheduledTasks` | Manual | Writes `.ps1` scripts + registers tasks |
+| `Install-ADComputerUpdate` | Manual / OOB | Triggers SCCM KB install; CSV log |
+| `Get-ADUpdateComplianceReport` | Manual / OOB | `.html` · `.csv` + optional email |
+| `Restart-ADComputerPendingReboot` | Manual / OOB | Rolling restarts; CSV log |
 
 ---
 
@@ -221,6 +224,8 @@ flowchart LR
 
 | Version | Date | What changed |
 |---------|------|-------------|
+| **1.7.0** | 2026-12-19 | Added `Install-ADComputerUpdate`, `Get-ADUpdateComplianceReport`, and `Restart-ADComputerPendingReboot` for zero-WinRM SCCM OOB patching and rolling restarts; added shared helpers and `AGENTS.md`. See [CHANGELOG.md](CHANGELOG.md#170--2026-12-19) |
+| **1.6.0** | 2026-11-28 | Fixed v1.5.1 `New-Item -LiteralPath` regression and added PowerShell 7 support via DCOM CIM and `WinPSCompatSession`. See [CHANGELOG.md](CHANGELOG.md#160--2026-11-28) |
 | **1.5.0** | 2026-07-21 | Security/reliability release — fixed a non-functional `Get-EntraConnectSyncStatus` (read properties that don't exist on the real ADSync types), removed hidden WinRM dependencies in `Get-ADForestHealth` and `Get-EntraConnectSyncStatus`, fixed HTML/XPath injection risks, `Set-StrictMode`/`-LiteralPath` consistency pass across every script. See [CHANGELOG.md](CHANGELOG.md#150--2026-07-21) |
 | 1.4.0 | 2026-07-11 | Added `Invoke-ADRealtimeHeartbeat` and `Get-DCDecommissionReadiness`; removed `Get-GPOInventory` (superseded); fixed `Get-AccountLockoutReport` and two `Register-ADOpsKitScheduledTasks` bugs |
 | 1.3.0 | 2026-07-09 | Added `Test-ADDCDiagHealth` and `Register-ADDCDiagHealthMonitor` for near-real-time DC monitoring |

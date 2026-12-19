@@ -11,6 +11,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## ADOpsKit Module
 
+### [1.7.0] – 2026-12-19
+
+#### Added
+- `Install-ADComputerUpdate` — triggers SCCM/ConfigMgr installation of a specific KB `ArticleID` across computers in an AD OU over explicit DCOM CIM sessions (`root/ccm/ClientSDK:CCM_SoftwareUpdatesManager.InstallUpdates`, no WinRM). Skips offline, already-installed, and in-progress hosts; reports `PendingReboot` and **never** auto-reboots unless `-AllowReboot` is specified (and only calls `Win32_OperatingSystem.Reboot` when a pending reboot is already detected). Supports `-WhatIf`/`-Confirm` and writes a CSV remediation log under `C:\ADOpsKit\Reports\Install-ADComputerUpdate\`.
+- `Get-ADUpdateComplianceReport` — prompts interactively for target OU and KB ID when omitted, checks `Win32_QuickFixEngineering`, SCCM `CCM_SoftwareUpdate`, and `StdRegProv` pending-reboot indicators over DCOM CIM (no WinRM), sorts action-needed computers first, escapes all external values with `ConvertTo-ADOKXmlEscaped`, writes a user-friendly HTML + CSV report under `C:\ADOpsKit\Reports\Get-ADUpdateComplianceReport\`, and emails the HTML body inline with the CSV attached when `-SmtpServer`/`-From`/`-To` are supplied (gated by `ShouldProcess`).
+- `Restart-ADComputerPendingReboot` — completes the OOB remediation workflow with rolling one-at-a-time restarts of computers reporting a pending reboot (OS registry or SCCM `EvaluationState` 8/9/10) over DCOM CIM (no WinRM). Accepts `-SearchBase` or pipeline `-ComputerName`, waits for a newer `LastBootUpTime` and optional `-VerifyService` checks before advancing, and halts on first failure by default (override with `-ContinueOnFailure`). Supports `-WhatIf`/`-Confirm`.
+- Shared internal helpers in `Private\Helpers.ps1`: `Get-ADOKSccmEvalStateName` and `Test-ADOKPendingReboot`.
+- CI-safe mocked Pester v5 unit tests for all three new functions (including offline `New-CimSession -SkipTestConnection` mocks).
+- `AGENTS.md` repository guide documenting `ADOpsKit` conventions, PS 5.1/7 compatibility rules, AD Tiered Administration/security hardening standards, and verification commands.
+
+#### Changed
+- Updated `README.md`, `en-US/about_ADOpsKit.help.txt`, `WORKFLOW.md`, `CONTRIBUTING.md`, and `SECURITY.md` to reflect 17 exported functions, DCOM CIM collection (removing stale `Get-WmiObject` references), and mutating-function classifications.
+
 ### [1.6.0] – 2026-11-28
 
 Every function was run as a module function against a live two-DC domain (Windows Server 2025) on both Windows PowerShell 5.1 and PowerShell 7.7, before and after these changes. Functions that make changes were run with `-WhatIf` only.

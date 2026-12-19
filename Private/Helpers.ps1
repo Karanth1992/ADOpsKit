@@ -533,3 +533,96 @@ function Invoke-ADOKWindowsPowerShell {
     Import-Module -Name $ModuleName -ErrorAction Stop
     return & $ScriptBlock @ArgumentList
 }
+
+# ---------------------------------------------------------------------------
+# SCCM / Windows Update helpers (shared by Install-ADComputerUpdate and
+# Get-ADUpdateComplianceReport)
+# ---------------------------------------------------------------------------
+
+function Get-ADOKSccmEvalStateName {
+    <#
+    .SYNOPSIS
+        Maps an SCCM/ConfigMgr CCM_SoftwareUpdate EvaluationState integer to a
+        human-readable label.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [int]$StateCode
+    )
+    Set-StrictMode -Version Latest
+
+    $map = @{
+        0  = 'None'
+        1  = 'Available'
+        2  = 'Submitted'
+        3  = 'Detecting'
+        4  = 'PreDownload'
+        5  = 'Downloading'
+        6  = 'WaitInstall'
+        7  = 'Installing'
+        8  = 'PendingSoftReboot'
+        9  = 'PendingHardReboot'
+        10 = 'WaitReboot'
+        11 = 'Verifying'
+        12 = 'InstallComplete'
+        13 = 'Error'
+        14 = 'WaitServiceWindow'
+        15 = 'WaitUserLogon'
+        16 = 'WaitUserLogoff'
+        17 = 'WaitJobUserLogon'
+        18 = 'WaitUserReconnect'
+        19 = 'PendingUserLogoff'
+        20 = 'PendingUserLogon'
+        21 = 'WaitRetry'
+        22 = 'WaitPresModeOff'
+        23 = 'WaitForOrchestration'
+    }
+
+    if ($map.ContainsKey($StateCode)) { return $map[$StateCode] }
+    return "Unknown($StateCode)"
+}
+
+function Test-ADOKPendingReboot {
+    <#
+    .SYNOPSIS
+        Checks whether a computer has a pending reboot via StdRegProv over an
+        existing DCOM CIM session (no WinRM).
+    .DESCRIPTION
+        Checks the CBS RebootPending key, Windows Update RebootRequired key,
+        and PendingFileRenameOperations multi-string value.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        $CimSession
+    )
+    Set-StrictMode -Version Latest
+
+    $hklm = [uint32]2147483650  # 0x80000002
+
+    $cbs = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -Arguments @{
+        hDefKey     = $hklm
+        sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+    } -ErrorAction SilentlyContinue
+    if ($cbs -and $cbs.ReturnValue -eq 0) { return $true }
+
+    $wu = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -Arguments @{
+        hDefKey     = $hklm
+        sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+    } -ErrorAction SilentlyContinue
+    if ($wu -and $wu.ReturnValue -eq 0) { return $true }
+
+    $pfro = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetMultiStringValue' -Arguments @{
+        hDefKey     = $hklm
+        sSubKeyName = 'SYSTEM\CurrentControlSet\Control\Session Manager'
+        sValueName  = 'PendingFileRenameOperations'
+    } -ErrorAction SilentlyContinue
+    if ($pfro -and $pfro.ReturnValue -eq 0 -and @($pfro.sValue | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) {
+        return $true
+    }
+
+    return $false
+}

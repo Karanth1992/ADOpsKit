@@ -95,6 +95,21 @@ FUNCTIONS
         health, logon activity, DNS/SYSVOL/DFSR, sites/subnets, trusts,
         Global Catalog status, and a readiness checklist.
 
+    Install-ADComputerUpdate
+        Triggers SCCM/ConfigMgr installation of a specific KB update across
+        computers in an AD OU over DCOM CIM (no WinRM), reporting PendingReboot
+        without auto-rebooting unless -AllowReboot is specified.
+
+    Get-ADUpdateComplianceReport
+        Checks installation status of a specific KB update across computers in
+        an AD OU (prompting for OU and KB ID if omitted) and generates/emails
+        a user-friendly HTML and CSV compliance report.
+
+    Restart-ADComputerPendingReboot
+        Performs rolling one-at-a-time restarts of computers with a pending
+        reboot over DCOM CIM (no WinRM), verifying a newer LastBootUpTime and
+        optional Windows services before moving to the next host.
+
 REQUIREMENTS
     - Windows PowerShell 5.1 or PowerShell 7 (Windows)
     - Domain Admin rights or equivalent

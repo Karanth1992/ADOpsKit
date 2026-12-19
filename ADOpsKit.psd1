@@ -11,7 +11,7 @@
 RootModule = 'ADOpsKit.psm1'
 
 # Version number of this module.
-ModuleVersion = '1.6.0'
+ModuleVersion = '1.7.0'
 
 # Supported PSEditions. Every function is tested on Windows PowerShell 5.1
 # (Desktop) and PowerShell 7 (Core) on Windows; CI enforces commands and syntax
@@ -85,6 +85,9 @@ FunctionsToExport = @(
     'Register-ADDCDiagHealthMonitor'
     'Invoke-ADRealtimeHeartbeat'
     'Get-DCDecommissionReadiness'
+    'Install-ADComputerUpdate'
+    'Get-ADUpdateComplianceReport'
+    'Restart-ADComputerPendingReboot'
 )
 
 # Cmdlets to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no cmdlets to export.
@@ -123,7 +126,7 @@ PrivateData = @{
         # IconUri = ''
 
         # ReleaseNotes of this module
-        ReleaseNotes = 'v1.6.0 - Fixes a 1.5.1/1.5.2 regression and adds PowerShell 7 support. (1) 1.5.1 changed New-Item calls to -LiteralPath, which is not a New-Item parameter, so 13 of 14 functions failed on Windows PowerShell 5.1 and PowerShell 7 whenever their output folder did not already exist; all now use -Path (New-Item does not expand wildcards). (2) Every function now runs on PowerShell 7: Get-WmiObject, [WMIClass] and Get-Service -ComputerName were replaced with CIM over an explicit DCOM session (still no WinRM); GroupPolicy and ADSync calls run inside the Windows PowerShell compatibility session so nested values are no longer blank; Get-ADArchitectureAssessment no longer halts on an empty section. (3) Further fixes: Get-ADForestHealth Replication column now runs dcdiag /test:Replications and shows Failed when replication fails; Get-EntraConnectSyncStatus reports each connector''s latest run result; Get-ADArchitectureAssessment GPO version columns were always blank; Test-DCPortHealth no longer reports all ports open when no DC was found. CI now runs PSScriptAnalyzer compatibility rules for 5.1 and 7, plus Pester tests that execute functions with mocked AD. See CHANGELOG.md.'
+        ReleaseNotes = 'v1.7.0 - Adds an out-of-band (OOB) SCCM patching and rolling-reboot workflow (zero WinRM, Windows PowerShell 5.1 and PowerShell 7): (1) Install-ADComputerUpdate triggers SCCM/ConfigMgr installation of a specific KB ArticleID across an AD OU over DCOM CIM without auto-rebooting by default (optional -AllowReboot). (2) Get-ADUpdateComplianceReport prompts for OU and KB ID when omitted, combines Win32_QuickFixEngineering, SCCM ClientSDK, and pending-reboot flags, and generates/emails a colour-coded HTML + CSV compliance report. (3) Restart-ADComputerPendingReboot performs rolling one-at-a-time restarts of computers reporting a pending reboot, waiting for a newer LastBootUpTime and optional service checks before continuing (halts on first failure by default). Adds shared internal helpers Get-ADOKSccmEvalStateName and Test-ADOKPendingReboot in Private/Helpers.ps1, plus CI-safe mocked Pester tests for all three functions. See CHANGELOG.md.'
 
     } # End of PSData hashtable
 

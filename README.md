@@ -40,6 +40,9 @@ Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows). Remote collection use
 | `Register-ADDCDiagHealthMonitor` | Registers `Test-ADDCDiagHealth` as a Scheduled Task on a short repeating interval (default 5 min), turning it into a real-time DC monitoring agent. |
 | `Invoke-ADRealtimeHeartbeat` | Lightweight per-DC heartbeat (TCP ports, SYSVOL/NETLOGON, required services) designed for 30-60 second polling; alerts via email/Slack only on state change. Complements `Test-ADDCDiagHealth`'s heavier, less-frequent full dcdiag sweep. |
 | `Get-DCDecommissionReadiness` | Pre-decommission scan of a single DC — FSMO roles, replication health, logon activity, DNS/SYSVOL/DFSR, sites/subnets, trusts, Global Catalog status, and a readiness checklist. |
+| `Install-ADComputerUpdate` | Triggers SCCM/ConfigMgr installation of a specific KB update across computers in an AD OU over DCOM CIM (no WinRM). Never auto-reboots by default (optional `-AllowReboot`). |
+| `Get-ADUpdateComplianceReport` | Prompts for OU and KB ID, checks installation status via `Win32_QuickFixEngineering`, SCCM `ClientSDK`, and pending-reboot flags over DCOM CIM, and generates/emails a user-friendly HTML + CSV report. |
+| `Restart-ADComputerPendingReboot` | Rolling one-at-a-time restart of computers reporting a pending reboot (OS registry or SCCM) over DCOM CIM, waiting for a newer `LastBootUpTime` and optional service checks before moving on. Halts on first failure by default. |
 
 ---
 
@@ -47,6 +50,7 @@ Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows). Remote collection use
 
 | Version | Date | Changes |
 |---------|------|---------|
+| **1.7.0** | 2026-12-19 | Added the OOB SCCM patching & rolling-reboot workflow (zero WinRM, PS 5.1 & 7): `Install-ADComputerUpdate`, `Get-ADUpdateComplianceReport`, and `Restart-ADComputerPendingReboot`, plus shared helpers (`Get-ADOKSccmEvalStateName`, `Test-ADOKPendingReboot`), mocked Pester tests, `AGENTS.md`, and doc refreshes. Full details: [CHANGELOG.md](CHANGELOG.md#170--2026-12-19) |
 | **1.6.0** | 2026-11-28 | Fixed a 1.5.1 regression that made 13 of 14 functions fail on first run (`New-Item -LiteralPath` is not a valid parameter). Added PowerShell 7 support: WMI calls now use CIM over DCOM (still no WinRM), and GroupPolicy/ADSync values are read so they are no longer blank on PowerShell 7. Fixed `Get-ADForestHealth` reporting replication as Passed while it was failing, and `Get-EntraConnectSyncStatus` not reporting a failed connector run. CI now enforces commands and syntax that exist on both 5.1 and 7. Full details: [CHANGELOG.md](CHANGELOG.md#160--2026-11-28) |
 | **1.5.2** | 2026-08-23 | Fixed `LicenseUri`/`ProjectUri` in the manifest pointing at the wrong repository (`powershell-scripts` instead of `ADOpsKit`); same fix applied to the help topic and usage guide. No functional changes. Full details: [CHANGELOG.md](CHANGELOG.md#152--2026-08-23) |
 | **1.5.1** | 2026-08-23 | Consistency/reliability follow-up. Converted every remaining `New-Item`/`Out-File` call from `-Path` to `-LiteralPath` across 14 files, completing the consistency pass started in 1.5.0. No functional changes. Full details: [CHANGELOG.md](CHANGELOG.md#151--2026-08-23) |
