@@ -384,7 +384,7 @@ a:hover { text-decoration: underline; }
     <h1 class="ks-title">ADOpsKit — PowerShell Module for Active Directory Operations</h1>
 
     <p class="ks-summary">
-      ADOpsKit is a PowerShell Gallery module that packages ten commonly needed Active Directory operations into a single install — DC health checks, replication topology diagrams, GPO inventory, LDAP security auditing, account lockout tracing, and Entra Connect sync monitoring. Most functions work without ADWS, using native LDAP and repadmin directly.
+      ADOpsKit is a PowerShell Gallery module that packages 17 Active Directory operations into a single install — DC health checks and monitoring, replication topology diagrams, GPO inventory, LDAP security auditing, account lockout tracing, out-of-band patching through SCCM, and Entra Connect sync monitoring. No function needs WinRM or PSRemoting.
     </p>
 
     <div class="ks-meta">
@@ -400,13 +400,13 @@ a:hover { text-decoration: underline; }
     <main class="ks-content">
 
       <div class="ks-callout">
-        <strong>Quick idea:</strong> Install ADOpsKit once from the PowerShell Gallery and get ten ready-to-run Active Directory functions. No third-party dependencies, no CDN calls — everything works in an air-gapped environment.
+        <strong>Quick idea:</strong> Install ADOpsKit once from the PowerShell Gallery and get 17 ready-to-run Active Directory functions. Remote collection uses LDAP, SMB, RPC and WMI over DCOM, so WinRM can stay blocked.
       </div>
 
       <div class="ks-grid">
         <div class="ks-card">
           <div class="ks-card-label">Health</div>
-          <p>DC health reports, port tests, and performance baseline deployment across the forest.</p>
+          <p>DC health reports, port tests, heartbeat and dcdiag monitoring, and performance baselines.</p>
         </div>
         <div class="ks-card">
           <div class="ks-card-label">Audit</div>
@@ -414,7 +414,11 @@ a:hover { text-decoration: underline; }
         </div>
         <div class="ks-card">
           <div class="ks-card-label">Inventory</div>
-          <p>AD architecture assessment, replication topology diagrams, and GPO inventory reports.</p>
+          <p>AD architecture assessment, replication topology diagrams, GPO inventory, and DC decommission readiness.</p>
+        </div>
+        <div class="ks-card">
+          <div class="ks-card-label">Patching</div>
+          <p>Check, install and reboot for a specific KB across an OU through SCCM.</p>
         </div>
       </div>
 
@@ -459,12 +463,14 @@ a:hover { text-decoration: underline; }
             <tr><th>Category</th><th>Requirement</th></tr>
           </thead>
           <tbody>
-            <tr><td>All functions</td><td>Windows PowerShell 5.1 or PowerShell 7 (Windows), run as Domain Admin or equivalent</td></tr>
-            <tr><td>Health, Audit, GPO</td><td>AD RSAT: <code>Install-WindowsFeature RSAT-AD-PowerShell</code></td></tr>
+            <tr><td>All functions</td><td>Windows PowerShell 5.1 or PowerShell 7 (Windows). Rights depend on the function; most DC operations expect Domain Admin or equivalent</td></tr>
+            <tr><td>Most functions</td><td>AD RSAT: <code>Install-WindowsFeature RSAT-AD-PowerShell</code></td></tr>
             <tr><td>GPO functions</td><td>Group Policy RSAT: <code>Install-WindowsFeature GPMC</code></td></tr>
             <tr><td>Replication diagram</td><td><code>repadmin.exe</code> on path — included with RSAT and on all DCs</td></tr>
-            <tr><td>Entra Connect</td><td>ADSync module installed with Entra Connect on the sync server</td></tr>
-            <tr><td>Network</td><td>Access to DCs on port 389 (LDAP), 135 (RPC), 445 (SMB)</td></tr>
+            <tr><td>dcdiag monitoring</td><td><code>dcdiag.exe</code> on the machine that runs the check</td></tr>
+            <tr><td>Patching functions</td><td>SCCM/ConfigMgr client on targets (required to install, optional to report)</td></tr>
+            <tr><td>Entra Connect</td><td>Run on the Entra Connect server itself, with the ADSync module</td></tr>
+            <tr><td>Network</td><td>LDAP 389, SMB 445, and RPC 135 plus the dynamic RPC range for DCOM</td></tr>
           </tbody>
         </table>
       </div>
@@ -480,13 +486,20 @@ a:hover { text-decoration: underline; }
           <tbody>
             <tr><td><code>Get-ADReplicationTopologyDiagram</code></td><td>Inventory</td><td>No — LDAP + repadmin</td></tr>
             <tr><td><code>Get-ADArchitectureAssessment</code></td><td>Inventory</td><td>Yes</td></tr>
+            <tr><td><code>Get-GPOInventoryWithSettings</code></td><td>GPO</td><td>Yes + GroupPolicy</td></tr>
+            <tr><td><code>Get-DCDecommissionReadiness</code></td><td>Inventory</td><td>Yes</td></tr>
             <tr><td><code>Get-ADForestHealth</code></td><td>Health</td><td>Yes</td></tr>
             <tr><td><code>Test-DCPortHealth</code></td><td>Health</td><td>Yes</td></tr>
             <tr><td><code>Enable-DCPerformanceBaseline</code></td><td>Health</td><td>Yes</td></tr>
+            <tr><td><code>Test-ADDCDiagHealth</code></td><td>Monitoring</td><td>Yes, unless -DomainController is given</td></tr>
+            <tr><td><code>Register-ADDCDiagHealthMonitor</code></td><td>Monitoring</td><td>No</td></tr>
+            <tr><td><code>Invoke-ADRealtimeHeartbeat</code></td><td>Monitoring</td><td>Yes, unless -ComputerName is given</td></tr>
+            <tr><td><code>Register-ADOpsKitScheduledTasks</code></td><td>Scheduling</td><td>Only for gMSA verification</td></tr>
             <tr><td><code>Get-AccountLockoutReport</code></td><td>Audit</td><td>Yes</td></tr>
             <tr><td><code>Get-InsecureLDAPBinds</code></td><td>Audit</td><td>Yes</td></tr>
-            <tr><td><code>Get-GPOInventory</code></td><td>GPO</td><td>Yes + GroupPolicy</td></tr>
-            <tr><td><code>Get-GPOInventoryWithSettings</code></td><td>GPO</td><td>Yes + GroupPolicy</td></tr>
+            <tr><td><code>Get-ADUpdateComplianceReport</code></td><td>Patching</td><td>Yes</td></tr>
+            <tr><td><code>Install-ADComputerUpdate</code></td><td>Patching</td><td>Yes</td></tr>
+            <tr><td><code>Restart-ADComputerPendingReboot</code></td><td>Patching</td><td>Only with -SearchBase</td></tr>
             <tr><td><code>Get-EntraConnectSyncStatus</code></td><td>Hybrid Identity</td><td>No — ADSync module</td></tr>
           </tbody>
         </table>
@@ -534,7 +547,7 @@ a:hover { text-decoration: underline; }
       <h2 id="forest-health">Get-ADForestHealth</h2>
 
       <p>
-        Produces a colour-coded HTML health report for every DC across the entire forest. Discovers all domains, queries each domain's PDC Emulator via <code>Invoke-Command</code>, then collects hardware metrics on individual DCs via WMI — so WinRM is only needed on PDC Emulators, not on every DC.
+        Produces a colour-coded HTML health report for every DC across the entire forest. Discovers all domains, then targets each DC directly with <code>dcdiag /s:</code> and WMI over DCOM. WinRM is not used.
       </p>
 
       <pre><code><span class="cm"># Run with defaults — report written to OutputFolder</span>
@@ -610,25 +623,11 @@ a:hover { text-decoration: underline; }
         <strong>Before enforcing LDAP signing:</strong> Run this with <code>-Hours 168</code> (one full week) to catch infrequent binds from scheduled tasks, legacy applications, and monitoring agents before you block them via GPO.
       </div>
 
-      <!-- ══ GPO INVENTORY ══ -->
-      <h2 id="gpo-inventory">Get-GPOInventory</h2>
-
-      <p>
-        Generates a full GPO inventory for a domain as a styled HTML report. For every GPO it collects: creation and modification timestamps, OU links including domain root, computer and user settings status, applied permissions and trustees, and WMI filter name and query.
-      </p>
-
-      <pre><code><span class="fn">Get-GPOInventory</span> <span class="nu">-DomainName</span> <span class="st">"corp.contoso.com"</span>
-
-<span class="cm"># Custom output path</span>
-<span class="fn">Get-GPOInventory</span> `
-    <span class="nu">-DomainName</span> <span class="st">"corp.contoso.com"</span> `
-    <span class="nu">-OutputPath</span> <span class="st">"D:\Reports\GPOInventory.html"</span></code></pre>
-
       <!-- ══ GPO WITH SETTINGS ══ -->
       <h2 id="gpo-settings">Get-GPOInventoryWithSettings</h2>
 
       <p>
-        Extended GPO inventory that parses the raw XML from <code>Get-GPOReport</code> to extract the actual configured settings inside each GPO — not just metadata. Produces a detailed HTML report with one row per configured setting across all GPOs in the domain.
+        Full GPO inventory: timestamps, OU links, status, permissions and WMI filters, plus the configured settings parsed from <code>Get-GPOReport</code> XML. It replaced the earlier <code>Get-GPOInventory</code> in 1.4.0. Produces a detailed HTML report with one row per configured setting across all GPOs in the domain.
       </p>
 
       <pre><code><span class="fn">Get-GPOInventoryWithSettings</span> <span class="nu">-DomainName</span> <span class="st">"corp.contoso.com"</span>
@@ -661,7 +660,7 @@ a:hover { text-decoration: underline; }
       <h2 id="performance-baseline">Enable-DCPerformanceBaseline</h2>
 
       <p>
-        Remotely creates and starts a logman Data Collector Set on every DC in the domain via WMI Win32_Process. No PSRemoting required. Captures CPU, memory, disk, network, NTDS, and LDAP counters at 5-minute intervals into a circular binary log capped at 500 MB per DC.
+        Remotely creates and starts a logman Data Collector Set on every DC in the domain by writing a deployment script over SMB (C$) and launching it with WMI Win32_Process. No PSRemoting required. Captures CPU, memory, disk, network, NTDS, and LDAP counters at 5-minute intervals into a circular binary log capped at 500 MB per DC.
       </p>
 
       <pre><code><span class="cm"># Deploy to all DCs in the current domain</span>
@@ -679,26 +678,21 @@ a:hover { text-decoration: underline; }
       </ul>
 
       <div class="ks-callout">
-        <strong>Safe to re-run:</strong> If a Data Collector Set already exists on a DC the function issues a warning rather than an error. Logs are stored locally on each DC under <code>C:\PerfLogs\DC_Baseline\</code>.
+        <strong>Safe to re-run:</strong> If a Data Collector Set already exists on a DC the function reports that it already exists rather than failing. Logs are stored locally on each DC under <code>C:\PerfLogs\DC_Baseline\</code>.
       </div>
 
       <!-- ══ ENTRA CONNECT ══ -->
       <h2 id="entra-connect">Get-EntraConnectSyncStatus</h2>
 
       <p>
-        Reports the health and sync status of an Entra Connect (Azure AD Connect) server. Runs locally on the sync server or remotely via WinRM. Collects last sync cycle time and result, connector export and import error counts, password hash sync status, staging mode state, auto-upgrade setting, and pending export object counts.
+        Reports the health and sync status of an Entra Connect (Azure AD Connect) server. Must be run on the sync server itself; it cannot query a remote one. Collects last sync cycle time and result, the latest run of each connector, export and import activity counts, password hash sync status, staging mode state, auto-upgrade setting, and pending export object counts.
       </p>
 
       <pre><code><span class="cm"># Run on the Entra Connect server itself</span>
 <span class="fn">Get-EntraConnectSyncStatus</span>
 
-<span class="cm"># Run against a remote Entra Connect server</span>
-<span class="fn">Get-EntraConnectSyncStatus</span> <span class="nu">-ComputerName</span> <span class="st">"AADCONN01"</span>
-
-<span class="cm"># Export connector statistics to CSV</span>
-<span class="fn">Get-EntraConnectSyncStatus</span> `
-    <span class="nu">-ComputerName</span> <span class="st">"AADCONN01"</span> `
-    <span class="nu">-ExportPath</span>   <span class="st">"C:\temp\EntraConnectStatus.csv"</span></code></pre>
+<span class="cm"># Export connector statistics to a chosen CSV file</span>
+<span class="fn">Get-EntraConnectSyncStatus</span> <span class="nu">-ExportPath</span> <span class="st">"C:\temp\EntraConnectStatus.csv"</span></code></pre>
 
       <div class="ks-table-wrap">
         <table class="ks-table">
@@ -710,11 +704,107 @@ a:hover { text-decoration: underline; }
             <tr><td>Sync Enabled</td><td><code>True</code></td></tr>
             <tr><td>Scheduler Suspended</td><td><code>False</code></td></tr>
             <tr><td>Auto-Upgrade</td><td><code>Enabled</code></td></tr>
-            <tr><td>Export Errors per connector</td><td><code>0</code></td></tr>
-            <tr><td>Import Errors per connector</td><td><code>0</code></td></tr>
+            <tr><td>Latest run per connector</td><td><code>success</code></td></tr>
+            <tr><td>Pending exports per connector</td><td><code>0</code></td></tr>
             <tr><td>Password Sync Enabled</td><td><code>True</code> — if PHS is your auth method</td></tr>
           </tbody>
         </table>
+      </div>
+
+      <h2 id="decommission-readiness">Get-DCDecommissionReadiness</h2>
+
+      <p>
+        Scans one domain controller before you decommission it: FSMO roles, replication health and partners, recent logon activity, DNS, SYSVOL/DFSR, sites and subnets, trusts, and a readiness checklist. Writes a timestamped HTML report and returns a structured object.
+      </p>
+
+      <pre><code><span class="cm"># Assess one DC, looking back 14 days</span>
+<span class="fn">Get-DCDecommissionReadiness</span> <span class="nu">-DCName</span> <span class="st">"DC01.corp.contoso.com"</span> <span class="nu">-DaysBack</span> 14</code></pre>
+
+      <h2 id="dcdiag-health">Test-ADDCDiagHealth</h2>
+
+      <p>
+        Runs <code>dcdiag</code> against every DC and compares the result with the last run. It alerts only when a DC changes state, or as a reminder while a failure persists. Without <code>-SmtpServer</code>, alerts go to the console and the alert log CSV.
+      </p>
+
+      <pre><code><span class="cm"># Check all DCs, console and log only</span>
+<span class="fn">Test-ADDCDiagHealth</span>
+
+<span class="cm"># Email on a status change</span>
+<span class="fn">Test-ADDCDiagHealth</span> <span class="nu">-SmtpServer</span> <span class="st">"smtp.contoso.com"</span> <span class="nu">-From</span> <span class="st">"adalerts@contoso.com"</span> <span class="nu">-To</span> <span class="st">"you@contoso.com"</span></code></pre>
+
+      <h2 id="dcdiag-monitor">Register-ADDCDiagHealthMonitor</h2>
+
+      <p>
+        Creates a Scheduled Task that runs <code>Test-ADDCDiagHealth</code> every few minutes (default 5) as SYSTEM. It writes a wrapper script, registers or replaces the task, and restricts the scripts folder ACL. Run it elevated.
+      </p>
+
+      <pre><code><span class="cm"># Preview the task without creating it</span>
+<span class="fn">Register-ADDCDiagHealthMonitor</span> <span class="nu">-SmtpServer</span> <span class="st">"smtp.contoso.com"</span> <span class="nu">-From</span> <span class="st">"adalerts@contoso.com"</span> <span class="nu">-To</span> <span class="st">"you@contoso.com"</span> <span class="nu">-WhatIf</span></code></pre>
+
+      <div class="ks-callout">
+        <strong>Do not register this on a domain controller.</strong> Run it from a member server or monitoring VM that queries the DCs remotely.
+      </div>
+
+      <h2 id="heartbeat">Invoke-ADRealtimeHeartbeat</h2>
+
+      <p>
+        A lightweight check designed for 30 to 60 second polling: core TCP ports, SYSVOL and NETLOGON reachability, and required services over WMI/DCOM. It writes HTML and JSON snapshots and can alert by email or Slack when a condition appears or clears.
+      </p>
+
+      <pre><code><span class="cm"># Check two named DCs without sending alerts</span>
+<span class="fn">Invoke-ADRealtimeHeartbeat</span> <span class="nu">-ComputerName</span> <span class="st">"DC01.corp.contoso.com"</span>, <span class="st">"DC02.corp.contoso.com"</span>
+
+<span class="cm"># All DCs in the forest, email on failure</span>
+<span class="fn">Invoke-ADRealtimeHeartbeat</span> <span class="nu">-SendEmail</span> <span class="nu">-To</span> <span class="st">"adops@example.com"</span> <span class="nu">-From</span> <span class="st">"ad-monitor@example.com"</span> <span class="nu">-SmtpServer</span> <span class="st">"smtp.example.com"</span></code></pre>
+
+      <h2 id="scheduled-tasks">Register-ADOpsKitScheduledTasks</h2>
+
+      <p>
+        An interactive wizard that schedules the reporting functions as tasks under <code>\ADOpsKit\</code>, running as a service account or gMSA, with optional email delivery and report retention. It covers the lockout, LDAP bind, forest health, port health, Entra Connect, GPO, architecture assessment and topology functions. Run it elevated.
+      </p>
+
+      <pre><code><span class="cm"># Start the wizard</span>
+<span class="fn">Register-ADOpsKitScheduledTasks</span>
+
+<span class="cm"># Replay a saved setup</span>
+<span class="fn">Register-ADOpsKitScheduledTasks</span> <span class="nu">-ConfigPath</span> <span class="st">"C:\ADOpsKit\Reports\ADOpsKitTasks.config.json"</span></code></pre>
+
+      <h2 id="update-compliance">Get-ADUpdateComplianceReport</h2>
+
+      <p>
+        Checks whether a KB is installed on every computer in an OU, using Windows hotfix data, the SCCM client state and pending-reboot flags over DCOM. Writes HTML and CSV reports and can email them. It does not change the targets.
+      </p>
+
+      <pre><code><span class="cm"># Check one KB across an OU</span>
+<span class="fn">Get-ADUpdateComplianceReport</span> <span class="nu">-SearchBase</span> <span class="st">"OU=Servers,DC=contoso,DC=com"</span> <span class="nu">-KBId</span> <span class="st">"KB5050009"</span></code></pre>
+
+      <h2 id="install-update">Install-ADComputerUpdate</h2>
+
+      <p>
+        Asks the SCCM client on each computer in an OU to install a specific KB that is already available to it. It does not reboot unless you add <code>-AllowReboot</code>.
+      </p>
+
+      <pre><code><span class="cm"># Preview which computers would install the update</span>
+<span class="fn">Install-ADComputerUpdate</span> <span class="nu">-SearchBase</span> <span class="st">"OU=AppServers,DC=contoso,DC=com"</span> <span class="nu">-KBId</span> <span class="st">"KB5050009"</span> <span class="nu">-WhatIf</span></code></pre>
+
+      <div class="ks-callout">
+        <strong>This changes the target computers.</strong> Run with <code>-WhatIf</code> first and check your maintenance window.
+      </div>
+
+      <h2 id="pending-reboot">Restart-ADComputerPendingReboot</h2>
+
+      <p>
+        Restarts computers that report a pending reboot, one at a time, waiting for each to return before moving on. It stops at the first failure unless you add <code>-ContinueOnFailure</code>.
+      </p>
+
+      <pre><code><span class="cm"># Preview which servers have a pending reboot</span>
+<span class="fn">Restart-ADComputerPendingReboot</span> <span class="nu">-SearchBase</span> <span class="st">"OU=AppServers,DC=contoso,DC=com"</span> <span class="nu">-WhatIf</span>
+
+<span class="cm"># Restart two named servers and confirm a service comes back</span>
+<span class="fn">Restart-ADComputerPendingReboot</span> <span class="nu">-ComputerName</span> <span class="st">"APP01.contoso.com"</span>, <span class="st">"APP02.contoso.com"</span> <span class="nu">-VerifyService</span> <span class="st">"W32Time"</span></code></pre>
+
+      <div class="ks-callout">
+        <strong>A restart cannot be undone.</strong> Run with <code>-WhatIf</code> first.
       </div>
 
       <!-- ══ UPDATING ══ -->
@@ -746,11 +836,18 @@ a:hover { text-decoration: underline; }
             <tr><td><code>Test-DCPortHealth</code></td><td>TCP port check on all DCs</td><td><code>-TimeoutSeconds</code>, <code>-ExportPath</code></td></tr>
             <tr><td><code>Get-AccountLockoutReport</code></td><td>Locked accounts + lockout source computers</td><td><code>-SharedPath</code>, <code>-LookbackMilliseconds</code></td></tr>
             <tr><td><code>Get-InsecureLDAPBinds</code></td><td>Event 2889 — unsigned/simple LDAP binds</td><td><code>-Hours</code>, <code>-OutputPath</code></td></tr>
-            <tr><td><code>Get-GPOInventory</code></td><td>GPO metadata, links, permissions, WMI filters</td><td><code>-DomainName</code>, <code>-OutputPath</code></td></tr>
             <tr><td><code>Get-GPOInventoryWithSettings</code></td><td>GPO inventory including configured settings</td><td><code>-DomainName</code>, <code>-OutputPath</code></td></tr>
             <tr><td><code>Get-ADArchitectureAssessment</code></td><td>Full AD inventory — HTML, JSON, CSV</td><td><code>-DomainName</code>, <code>-OutputFolder</code></td></tr>
-            <tr><td><code>Enable-DCPerformanceBaseline</code></td><td>Deploy logman collector on all DCs via WMI</td><td>(no params — auto-discovers all DCs)</td></tr>
+            <tr><td><code>Enable-DCPerformanceBaseline</code></td><td>Deploy logman collector on all DCs</td><td>(no params — auto-discovers all DCs)</td></tr>
             <tr><td><code>Get-EntraConnectSyncStatus</code></td><td>Entra Connect health and connector stats</td><td><code>-ComputerName</code>, <code>-ExportPath</code></td></tr>
+            <tr><td><code>Get-DCDecommissionReadiness</code></td><td>Pre-decommission scan of one DC</td><td><code>-DCName</code>, <code>-DaysBack</code></td></tr>
+            <tr><td><code>Test-ADDCDiagHealth</code></td><td>dcdiag sweep with change-only alerts</td><td><code>-SmtpServer</code>, <code>-Tests</code></td></tr>
+            <tr><td><code>Register-ADDCDiagHealthMonitor</code></td><td>Schedule the dcdiag sweep</td><td><code>-IntervalMinutes</code></td></tr>
+            <tr><td><code>Invoke-ADRealtimeHeartbeat</code></td><td>Lightweight DC heartbeat with alerts</td><td><code>-ComputerName</code>, <code>-SendEmail</code></td></tr>
+            <tr><td><code>Register-ADOpsKitScheduledTasks</code></td><td>Wizard to schedule reports</td><td><code>-ConfigPath</code>, <code>-RetentionDays</code></td></tr>
+            <tr><td><code>Get-ADUpdateComplianceReport</code></td><td>KB compliance report for an OU</td><td><code>-SearchBase</code>, <code>-KBId</code></td></tr>
+            <tr><td><code>Install-ADComputerUpdate</code></td><td>Install a KB through SCCM</td><td><code>-SearchBase</code>, <code>-KBId</code>, <code>-AllowReboot</code></td></tr>
+            <tr><td><code>Restart-ADComputerPendingReboot</code></td><td>Rolling restart of pending computers</td><td><code>-SearchBase</code>, <code>-ComputerName</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -758,7 +855,7 @@ a:hover { text-decoration: underline; }
       <div class="ks-next">
         <div class="ks-card-label">Source &amp; Module</div>
         <p>
-          All functions are open source. The standalone scripts live under <code>standalone/</code> in the repository.
+          All functions are open source. Standalone scripts live in the <a href="https://github.com/Karanth1992/powershell-scripts" target="_blank">powershell-scripts</a> repository.
           The module is published at <a href="https://www.powershellgallery.com/packages/ADOpsKit" target="_blank">powershellgallery.com/packages/ADOpsKit</a>
           and the source is at <a href="https://github.com/Karanth1992/ADOpsKit" target="_blank">github.com/Karanth1992/ADOpsKit</a>.
         </p>
@@ -779,11 +876,18 @@ a:hover { text-decoration: underline; }
         <a href="#port-health">DC Port Health</a>
         <a href="#lockout-report">Account Lockout Report</a>
         <a href="#ldap-binds">Insecure LDAP Binds</a>
-        <a href="#gpo-inventory">GPO Inventory</a>
         <a href="#gpo-settings">GPO Inventory with Settings</a>
         <a href="#architecture-assessment">Architecture Assessment</a>
         <a href="#performance-baseline">Performance Baseline</a>
         <a href="#entra-connect">Entra Connect Status</a>
+        <a href="#decommission-readiness">Decommission Readiness</a>
+        <a href="#dcdiag-health">dcdiag Health Check</a>
+        <a href="#dcdiag-monitor">dcdiag Monitor Task</a>
+        <a href="#heartbeat">Real-time Heartbeat</a>
+        <a href="#scheduled-tasks">Scheduled Tasks</a>
+        <a href="#update-compliance">Update Compliance</a>
+        <a href="#install-update">Install an Update</a>
+        <a href="#pending-reboot">Pending Reboot Restarts</a>
         <a href="#updating">Updating the Module</a>
         <a href="#quick-reference">Quick Reference</a>
       </div>
