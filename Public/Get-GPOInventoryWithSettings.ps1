@@ -79,12 +79,14 @@ function Get-GPOInventoryWithSettings {
 
         [string]$DomainController,
 
-        [string]$OutputPath = "C:\ADOpsKit\Reports\Get-GPOInventoryWithSettings\$(Get-Date -Format 'yyyy-MM-dd')_GPOInventoryWithSettings.html",
+        [string]$OutputPath = "C:\Temp\Reports\Get-GPOInventoryWithSettings\$(Get-Date -Format 'yyyy-MM-dd')_GPOInventoryWithSettings.html",
 
         [string]$SaveGpoReportXmlFolder
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-GPOInventoryWithSettings' -BoundParameters $PSBoundParameters
+    try {
 
     function Get-GuidFromGpLinkLocal {
         param(
@@ -912,7 +914,7 @@ function Get-GPOInventoryWithSettings {
                 )
             }
             catch {
-                Write-Warning "Could not read permissions for $($gpo.DisplayName): $($_.Exception.Message)"
+                Write-ADOKWarning "Could not read permissions for $($gpo.DisplayName): $($_.Exception.Message)"
             }
 
             $gpoDetail = $gpoDetailMap[(Convert-GpoIdToKey -GpoId $gpo.Id)]
@@ -1026,6 +1028,10 @@ tr:hover td { background:#eaf0fa; }
             -Body $htmlBody |
         Out-File -LiteralPath $OutputPath -Encoding UTF8
 
+    Write-ADOKLog -Message "$($inventory.Count) GPO(s) inventoried. Report written to $OutputPath"
     Write-Host "Report written to $OutputPath" -ForegroundColor Green
     Write-Host "$($inventory.Count) GPO(s) inventoried." -ForegroundColor Cyan
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

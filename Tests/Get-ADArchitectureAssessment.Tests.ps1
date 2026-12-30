@@ -1,13 +1,18 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
+BeforeAll {
+    # Keep test runs out of the real C:\Temp\Reports.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+}
+
 Describe "Get-ADArchitectureAssessment" {
 
     Context "Parameter defaults" {
 
-        It "Should default OutputFolder to C:\ADOpsKit\Reports\Get-ADArchitectureAssessment" {
+        It "Should default OutputFolder to C:\Temp\Reports\Get-ADArchitectureAssessment" {
             $ast   = (Get-Command Get-ADArchitectureAssessment).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputFolder' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-ADArchitectureAssessment'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-ADArchitectureAssessment'
         }
 
         It "Should default StaleUserDays to 90" {

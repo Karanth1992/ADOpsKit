@@ -49,7 +49,7 @@ Guidance for AI coding agents and contributors building or modifying PowerShell 
    - Under `-WhatIf`, perform **no** live AD authentication, remote changes, or misleading "completed/created" messages.
 8. **Fail honestly.** Never report "All OK", "Passed", or "All ports open" when a discovery call returned empty, a check failed to run, or an export threw. Emit `UNKNOWN`, `Failed`, a structured error record, or `Write-Error` and return.
 9. **Atomic state files.** For recurring monitors/heartbeats that persist JSON state, write to a temp file and swap into place with `Move-Item -LiteralPath $tmp -Destination $dest -Force`, and self-heal on a corrupted JSON file.
-10. **Idempotent, safe-to-rerun, readable at 3am.** Re-running a script should never corrupt state or produce duplicate/ambiguous output. Default report paths live under `C:\ADOpsKit\Reports\<FunctionName>\` and accept an override parameter (`-OutputFolder`, `-OutputPath`, or `-ExportPath`).
+10. **Idempotent, safe-to-rerun, readable at 3am.** Re-running a script should never corrupt state or produce duplicate/ambiguous output. Default report paths live under `C:\Temp\Reports\<FunctionName>\` and accept an override parameter (`-OutputFolder`, `-OutputPath`, or `-ExportPath`).
 
 ## 3. Security & AD Hardening Standards
 
@@ -129,6 +129,8 @@ Always check and reuse these before writing new boilerplate:
 
 | Helper | Purpose |
 | --- | --- |
+| `Start-ADOKLog` / `Write-ADOKLog` / `Write-ADOKWarning` / `Stop-ADOKLog` | Operational log. Each public function calls `Start-ADOKLog` and wraps its body in `try/catch/finally` ending in `Stop-ADOKLog`; use `Write-ADOKWarning` instead of `Write-Warning`, and log beside `Write-Error`. Not inside runspaces or generated scripts |
+| `Get-ADOKLdapDiagnosticLevel` | Reads a DC's LDAP Interface Events diagnostic level over DCOM |
 | `Test-ADOKTcpPort` | Async TCP port probe with timeout returning `[bool]` |
 | `Test-ADOKTcpPortDetail` | Async TCP port probe returning `PSCustomObject` (`Open`, `Status`, `ResponseMs`, `Error`) |
 | `ConvertTo-ADOKXmlEscaped` | Escapes `& < > "` for safe HTML/XML/SVG embedding |

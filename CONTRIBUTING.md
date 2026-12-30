@@ -29,7 +29,7 @@ Every script and function in this repo follows the same baseline:
 - Functions that change systems support `-WhatIf` / `-Confirm`
   (`SupportsShouldProcess`).
 - Report-generating functions default their output path under
-  `C:\ADOpsKit\Reports\<FunctionName>` and accept an override parameter.
+  `C:\Temp\Reports\<FunctionName>` and accept an override parameter.
 - New public functions go in `Public/`, shared helpers in
   `Private/Helpers.ps1`.
 

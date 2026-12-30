@@ -1,13 +1,18 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
+BeforeAll {
+    # Keep test runs out of the real C:\Temp\Reports.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+}
+
 Describe "Register-ADOpsKitScheduledTasks" {
 
     Context "Parameter defaults" {
 
-        It "Should default OutputBasePath to C:\ADOpsKit\Reports" {
+        It "Should default OutputBasePath to C:\Temp\Reports" {
             $ast   = (Get-Command Register-ADOpsKitScheduledTasks).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputBasePath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports'
         }
 
         It "Should default RetentionDays to 90" {

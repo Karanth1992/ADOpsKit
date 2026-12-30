@@ -24,7 +24,7 @@
         How many days of event log history to scan. Default: 7.
 
     .PARAMETER OutputPath
-        Folder to write the HTML report. Default: C:\ADOpsKit\Reports\Get-DCDecommissionReadiness.
+        Folder to write the HTML report. Default: C:\Temp\Reports\Get-DCDecommissionReadiness.
 
     .PARAMETER Credential
         Alternate credentials if running from a non-domain-joined machine.
@@ -61,12 +61,14 @@
 
         [int]$DaysBack = 7,
 
-        [string]$OutputPath = "C:\ADOpsKit\Reports\Get-DCDecommissionReadiness",
+        [string]$OutputPath = "C:\Temp\Reports\Get-DCDecommissionReadiness",
 
         [System.Management.Automation.PSCredential]$Credential
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-DCDecommissionReadiness' -BoundParameters $PSBoundParameters
+    try {
     $ErrorActionPreference = "Continue"
 
     #region ── Helpers ──────────────────────────────────────────────────────────────
@@ -90,6 +92,8 @@
         }
         $pad = $Label.PadRight(45)
         Write-Host "  $pad [$Status] $Detail" -ForegroundColor $colour
+        $logLevel = if ($Status -in 'WARN', 'FAIL') { 'WARN' } else { 'INFO' }
+        Write-ADOKLog -Level $logLevel -Message "[$Status] $Label $Detail"
     }
 
     function Get-EventsRemotely {
@@ -119,8 +123,8 @@
             if ($_.Exception.Message -match "No events were found") {
                 return @()
             }
-            Write-Warning "  [EventLog] $LogName on $ComputerName : $($_.Exception.Message)"
-            return @()
+            # An unreadable log must not look like a log with no events.
+            throw "Could not read the $LogName log on $ComputerName : $($_.Exception.Message)"
         }
     }
 
@@ -143,6 +147,7 @@
     Write-Host "`n  DC Pre-Decommission Readiness Scanner" -ForegroundColor Magenta
     Write-Host "  Target : $DCName" -ForegroundColor Magenta
     Write-Host "  Window : Last $DaysBack days (since $($Since.ToString('yyyy-MM-dd')))" -ForegroundColor Magenta
+    Write-ADOKLog -Message "  Report : $ReportFile`n"
     Write-Host "  Report : $ReportFile`n" -ForegroundColor Magenta
 
     # Verify DC is reachable. ICMP alone is not a reliable signal in this
@@ -261,6 +266,9 @@
     }
     catch {
         Write-Check "Replication Query" "FAIL" $_.Exception.Message
+        if (-not $Results.Contains("ReplicationPartners")) {
+            $Results["ReplicationPartners"] = @{ QueryFailed = $true; Error = $_.Exception.Message }
+        }
         $Results["ReplicationQueue"]    = @{ QueryFailed = $true; Error = $_.Exception.Message }
         $Results["ReplicationFailures"] = @{ QueryFailed = $true; Error = $_.Exception.Message }
     }
@@ -273,8 +281,33 @@
 
     # 4606/4624 = Logon; 4768 = Kerberos TGT; 4769 = Kerberos TGS; 4776 = NTLM
     $logonEventIds = @(4624, 4625, 4648, 4768, 4769, 4776)
-    $logonEvents   = @(Get-EventsRemotely -ComputerName $DCName -LogName "Security" `
-                        -EventIds $logonEventIds -After $Since -MaxResults 1000)
+    # One query per event type: a single combined query returns only the newest
+    # events overall, so ordinary logons (4624) crowd out everything else.
+    $maxPerType  = 1000
+    $logonEvents = @()
+    $cappedSince = @{}
+    $logonError  = $null
+    try {
+        $logonEvents = @(foreach ($eventId in $logonEventIds) {
+            $batch = @(Get-EventsRemotely -ComputerName $DCName -LogName "Security" `
+                            -EventIds $eventId -After $Since -MaxResults $maxPerType)
+            if ($batch.Count -ge $maxPerType) {
+                $cappedSince[[string]$eventId] = ($batch | Measure-Object -Property TimeCreated -Minimum).Minimum.ToString('yyyy-MM-dd HH:mm')
+            }
+            $batch
+        })
+    }
+    catch {
+        $logonError = $_.Exception.Message
+        Write-Check "Logon Activity" "FAIL" $logonError
+    }
+
+    $logonNote = ''
+    if ($cappedSince.Count -gt 0) {
+        $types = ($cappedSince.Keys | Sort-Object) -join ', '
+        $logonNote = "Only the newest $maxPerType events per type are read. Event(s) $types reached that limit, so their counts start at CoversSince, not $DaysBack days ago."
+        Write-Check "Logon Activity truncated" "WARN" $logonNote
+    }
 
     $logonSummary = $logonEvents | Group-Object Id | Sort-Object Count -Descending |
         Select-Object @{N="EventId";E={$_.Name}},
@@ -289,13 +322,18 @@
                               default { "Unknown" }
                           }
                       }},
-                      Count
+                      Count,
+                      @{N="CoversSince";E={ if ($cappedSince.ContainsKey($_.Name)) { $cappedSince[$_.Name] } else { $Since.ToString('yyyy-MM-dd HH:mm') } }}
 
     $logonSummary | ForEach-Object {
         $status = if ($_.Count -gt 100) { "WARN" } else { "INFO" }
         Write-Check "Event $($_.EventId) — $($_.Description)" $status "Count=$($_.Count)"
     }
     $Results["LogonActivity"] = $logonSummary
+    if ($logonError) {
+        $Results["LogonActivity"]       = @{ QueryFailed = $true; Error = $logonError }
+        $Results["TopKerberosAccounts"] = @{ QueryFailed = $true; Error = $logonError }
+    }
 
     # Top authenticating accounts (from 4768 TGT requests)
     $tgtEvents = $logonEvents | Where-Object { $_.Id -eq 4768 }
@@ -347,6 +385,7 @@
     }
     catch {
         Write-Check "DNS Query" "FAIL" $_.Exception.Message
+        $Results["DNSZones"] = @{ QueryFailed = $true; Error = $_.Exception.Message }
     }
     finally {
         if ($dnsCimSession) { Remove-CimSession -CimSession $dnsCimSession }
@@ -359,10 +398,18 @@
     Write-Section "6. SYSVOL / DFSR Health"
 
     $dfsrEventIds = @(2213, 4012, 5008, 1202, 6016, 6018)
-    $dfsrEvents   = @(Get-EventsRemotely -ComputerName $DCName -LogName "DFS Replication" `
-                        -EventIds $dfsrEventIds -After $Since -MaxResults 100)
+    $dfsrEvents = @()
+    $dfsrError  = $null
+    try {
+        $dfsrEvents = @(Get-EventsRemotely -ComputerName $DCName -LogName "DFS Replication" `
+                            -EventIds $dfsrEventIds -After $Since -MaxResults 100)
+    }
+    catch { $dfsrError = $_.Exception.Message }
 
-    if ($dfsrEvents.Count -gt 0) {
+    if ($dfsrError) {
+        Write-Check "DFSR Critical Events" "FAIL" $dfsrError
+    }
+    elseif ($dfsrEvents.Count -gt 0) {
         Write-Check "DFSR Critical Events" "WARN" "$($dfsrEvents.Count) events found in last $DaysBack days"
         $dfsrEvents | Select-Object TimeCreated, Id, Message | ForEach-Object {
             Write-Host "    [$($_.TimeCreated.ToString('yyyy-MM-dd HH:mm'))] Event $($_.Id): $($_.Message.Substring(0,[math]::Min(120,$_.Message.Length)))" -ForegroundColor Yellow
@@ -372,6 +419,7 @@
         Write-Check "DFSR Critical Events" "OK" "No critical DFSR events in last $DaysBack days"
     }
     $Results["DFSREvents"] = @($dfsrEvents | Select-Object TimeCreated, Id, Message)
+    if ($dfsrError) { $Results["DFSREvents"] = @{ QueryFailed = $true; Error = $dfsrError } }
 
     # SYSVOL share availability
     $sysvol = Test-Path -LiteralPath "\\$DCName\SYSVOL" -ErrorAction SilentlyContinue
@@ -397,7 +445,7 @@
         Write-Check "DC Site" "INFO" $siteName
 
         $subnets = Get-ADReplicationSubnet -Filter * -Properties Site |
-            Where-Object { $_.Site -match $siteName }
+            Where-Object { $_.Site -match ('^CN=' + [regex]::Escape($siteName) + ',') }
         $subnetCount = ($subnets | Measure-Object).Count
         $snStatus = if ($subnetCount -gt 0) { "WARN" } else { "OK" }
         Write-Check "Subnets mapped to this site" $snStatus "$subnetCount subnet(s) — reassign or remove before decommission"
@@ -408,7 +456,7 @@
 
         # Site links referencing this site
         $siteLinks = Get-ADReplicationSiteLink -Filter * |
-            Where-Object { $_.SitesIncluded -match $siteName }
+            Where-Object { $_.SitesIncluded -match ('^CN=' + [regex]::Escape($siteName) + ',') }
         $slCount = ($siteLinks | Measure-Object).Count
         Write-Check "Site Links referencing this site" "INFO" "$slCount link(s)"
         $siteLinks | ForEach-Object {
@@ -428,10 +476,18 @@
     Write-Section "8. Netlogon & Secure Channel Activity"
 
     $netlogonEventIds = @(5722, 5805, 5723, 3210, 5806)
-    $netlogonEvents   = @(Get-EventsRemotely -ComputerName $DCName -LogName "System" `
-                            -EventIds $netlogonEventIds -After $Since -MaxResults 200)
+    $netlogonEvents = @()
+    $netlogonError  = $null
+    try {
+        $netlogonEvents = @(Get-EventsRemotely -ComputerName $DCName -LogName "System" `
+                                -EventIds $netlogonEventIds -After $Since -MaxResults 200)
+    }
+    catch { $netlogonError = $_.Exception.Message }
 
-    if ($netlogonEvents.Count -gt 0) {
+    if ($netlogonError) {
+        Write-Check "Secure Channel Issues" "FAIL" $netlogonError
+    }
+    elseif ($netlogonEvents.Count -gt 0) {
         Write-Check "Secure Channel Issues (5722/5805)" "WARN" "$($netlogonEvents.Count) events found"
         $netlogonEvents | Select-Object TimeCreated, Id, Message | ForEach-Object {
             Write-Host "    [$($_.TimeCreated.ToString('yyyy-MM-dd HH:mm'))] Event $($_.Id): $($_.Message.Substring(0,[math]::Min(120,$_.Message.Length)))" -ForegroundColor Yellow
@@ -465,10 +521,18 @@
     Write-Section "9. Directory Service Event Log"
 
     $dsErrorIds = @(1311, 1566, 2088, 1084, 1925, 2042)
-    $dsEvents   = @(Get-EventsRemotely -ComputerName $DCName -LogName "Directory Service" `
-                      -EventIds $dsErrorIds -After $Since -MaxResults 200)
+    $dsEvents = @()
+    $dsError  = $null
+    try {
+        $dsEvents = @(Get-EventsRemotely -ComputerName $DCName -LogName "Directory Service" `
+                          -EventIds $dsErrorIds -After $Since -MaxResults 200)
+    }
+    catch { $dsError = $_.Exception.Message }
 
-    if ($dsEvents.Count -gt 0) {
+    if ($dsError) {
+        Write-Check "Directory Service Errors" "FAIL" $dsError
+    }
+    elseif ($dsEvents.Count -gt 0) {
         Write-Check "Directory Service Errors/Warnings" "WARN" "$($dsEvents.Count) events found"
         $dsEvents | Select-Object TimeCreated, Id, Message | ForEach-Object {
             Write-Host "    [$($_.TimeCreated.ToString('yyyy-MM-dd HH:mm'))] Event $($_.Id): $($_.Message.Substring(0,[math]::Min(150,$_.Message.Length)))" -ForegroundColor Yellow
@@ -478,6 +542,7 @@
         Write-Check "Directory Service Errors" "OK" "No critical DS events in last $DaysBack days"
     }
     $Results["DirectoryServiceEvents"] = @($dsEvents | Select-Object TimeCreated, Id, Message)
+    if ($dsError) { $Results["DirectoryServiceEvents"] = @{ QueryFailed = $true; Error = $dsError } }
 
     #endregion
 
@@ -525,6 +590,7 @@
     }
     catch {
         Write-Check "Trust Query" "FAIL" $_.Exception.Message
+        $Results["Trusts"] = @{ QueryFailed = $true; Error = $_.Exception.Message }
     }
 
     #endregion
@@ -613,6 +679,9 @@
     function ConvertTo-HtmlTable {
         param([object[]]$Data, [string]$Title)
         if (-not $Data -or $Data.Count -eq 0) { return "<p><em>No data.</em></p>" }
+        if ($Data[0] -is [hashtable] -and $Data[0].ContainsKey('QueryFailed')) {
+            return "<p class='warn'>UNKNOWN - query failed: $(ConvertTo-ADOKXmlEscaped ([string]$Data[0]['Error']))</p>"
+        }
         $html  = "<h3>$(ConvertTo-ADOKXmlEscaped $Title)</h3><table><thead><tr>"
         $props = $Data[0].PSObject.Properties.Name
         $props | ForEach-Object { $html += "<th>$(ConvertTo-ADOKXmlEscaped $_)</th>" }
@@ -624,6 +693,25 @@
         }
         $html += "</tbody></table>"
         return $html
+    }
+
+    # Sections whose query failed hold @{ QueryFailed; Error } instead of data.
+    $failedHtml = { param($Result) "<p class='warn'>UNKNOWN - query failed: $(ConvertTo-ADOKXmlEscaped ([string]$Result['Error']))</p>" }
+
+    $fsmo = $Results["FSMO"]
+    $fsmoHtml = if ($fsmo.ContainsKey('QueryFailed')) { & $failedHtml $fsmo } else {
+        (ConvertTo-HtmlTable -Data ($fsmo.Roles.GetEnumerator() | Select-Object @{N="Role";E={$_.Key}},@{N="Holder";E={$_.Value}}) -Title "") +
+        "<p class='warn'>Roles held by this DC: <strong>$(ConvertTo-ADOKXmlEscaped ($fsmo.HeldByTargetDC -join ', '))</strong></p>"
+    }
+
+    $gc = $Results["GlobalCatalog"]
+    $gcHtml = if ($gc.ContainsKey('QueryFailed')) { & $failedHtml $gc } else {
+        ConvertTo-HtmlTable -Data @([pscustomobject]@{ IsGC = $gc.IsGC; AllGCsInForest = ($gc.AllGCs -join ", ") }) -Title ""
+    }
+
+    $top = $Results["TopKerberosAccounts"]
+    $topHtml = if ($top -is [hashtable]) { & $failedHtml $top } else {
+        ConvertTo-HtmlTable -Data ($top | Select-Object @{N="Account";E={$_.Name}},@{N="TGT Requests";E={$_.Count}}) -Title ""
     }
 
     $html = @"
@@ -659,17 +747,17 @@
     $(ConvertTo-HtmlTable -Data ($Results["BasicInfo"].GetEnumerator() | Select-Object @{N="Property";E={$_.Key}},@{N="Value";E={$_.Value}}) -Title "")
 
     <h2>2. FSMO Roles</h2>
-    $(ConvertTo-HtmlTable -Data ($Results["FSMO"].Roles.GetEnumerator() | Select-Object @{N="Role";E={$_.Key}},@{N="Holder";E={$_.Value}}) -Title "")
-    <p class="warn">Roles held by this DC: <strong>$(ConvertTo-ADOKXmlEscaped ($Results["FSMO"].HeldByTargetDC -join ", "))</strong></p>
+    $fsmoHtml
 
     <h2>3. Replication Partners</h2>
     $(ConvertTo-HtmlTable -Data $Results["ReplicationPartners"] -Title "")
 
     <h2>4. Logon Activity Summary</h2>
+    <p class="warn">$(ConvertTo-ADOKXmlEscaped $logonNote)</p>
     $(ConvertTo-HtmlTable -Data $Results["LogonActivity"] -Title "")
 
     <h2>4b. Top Kerberos Accounts (TGT Requests)</h2>
-    $(ConvertTo-HtmlTable -Data ($Results["TopKerberosAccounts"] | Select-Object @{N="Account";E={$_.Name}},@{N="TGT Requests";E={$_.Count}}) -Title "")
+    $topHtml
 
     <h2>5. DNS Zones</h2>
     $(ConvertTo-HtmlTable -Data $Results["DNSZones"] -Title "")
@@ -690,7 +778,7 @@
     $(ConvertTo-HtmlTable -Data $Results["Trusts"] -Title "")
 
     <h2>11. Global Catalog</h2>
-    $(ConvertTo-HtmlTable -Data @([pscustomobject]@{ IsGC = $Results["GlobalCatalog"].IsGC; AllGCsInForest = ($Results["GlobalCatalog"].AllGCs -join ", ") }) -Title "")
+    $gcHtml
 
     <h2>12. Pre-Decommission Checklist</h2>
     $(ConvertTo-HtmlTable -Data ($checklist.GetEnumerator() | Select-Object @{N="Item";E={$_.Key}},@{N="Status";E={$_.Value}}) -Title "")
@@ -702,6 +790,7 @@
 "@
 
     $html | Out-File -LiteralPath $ReportFile -Encoding UTF8
+    Write-ADOKLog -Message "`n  [DONE] Report written to: $ReportFile"
     Write-Host "`n  [DONE] Report written to: $ReportFile" -ForegroundColor Green
     Write-Host "  Total runtime: $([math]::Round(((Get-Date) - $StartTime).TotalSeconds, 1))s`n" -ForegroundColor Green
 
@@ -710,4 +799,7 @@
 
     #endregion
 
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

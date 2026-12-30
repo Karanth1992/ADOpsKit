@@ -73,7 +73,7 @@ function Test-ADDCDiagHealth {
 .PARAMETER AlertLogPath
     CSV file that every sent alert is appended to, for a durable history
     independent of the mailbox. Defaults to
-    C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv
+    C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv
 
 .PARAMETER SmtpServer
     SMTP relay to send alert email through. If omitted, alerts are only
@@ -148,7 +148,7 @@ function Test-ADDCDiagHealth {
 
         [string]$StateFilePath = 'C:\ADOpsKit\State\Test-ADDCDiagHealth.state.json',
 
-        [string]$AlertLogPath = 'C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv',
+        [string]$AlertLogPath = 'C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv',
 
         [string]$SmtpServer,
 
@@ -167,6 +167,8 @@ function Test-ADDCDiagHealth {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Test-ADDCDiagHealth' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # -NoTypeInformation only on 5.1: PowerShell 7 never writes type info and
     # 7.7+ warns that the switch is obsolete.
@@ -225,12 +227,18 @@ function Test-ADDCDiagHealth {
         param([string[]]$Lines)
         $tests       = [ordered]@{}
         $currentTest = $null
+        $testText    = ''
         foreach ($line in $Lines) {
+            $testText = "$testText $line" -replace '\s+', ' '
             if ($line -match 'Starting test:\s*(.+?)\s*$') {
                 $currentTest = $Matches[1].Trim()
+                $testText    = ''
             }
             elseif ($currentTest -and $line -match 'passed test|failed test') {
-                $tests[$currentTest] = if ($line -match 'passed test') { 'Passed' } else { 'Failed' }
+                $tests[$currentTest] = if ($line -match 'passed test') { 'Passed' }
+                # dcdiag says "failed" when it was not allowed to run the check at all.
+                elseif ($testText -match 'event log .+? could not\s+be\s+queried|User credentials does not have permission|DsReplicaGetInfo\(.*?\) failed, error 0x2105|Could not open Service Control Manager .*error 0x5\b') { 'CouldNotRun' }
+                else { 'Failed' }
                 $currentTest = $null
             }
         }
@@ -260,7 +268,7 @@ function Test-ADDCDiagHealth {
     )
 
     if ($targets.Count -eq 0) {
-        Write-Warning "No domain controllers to check."
+        Write-ADOKWarning "No domain controllers to check."
         return
     }
 
@@ -280,7 +288,7 @@ function Test-ADDCDiagHealth {
             }
         }
         catch {
-            Write-Warning "Could not parse existing state file '$StateFilePath' - starting fresh. $($_.Exception.Message)"
+            Write-ADOKWarning "Could not parse existing state file '$StateFilePath' - starting fresh. $($_.Exception.Message)"
         }
     }
 
@@ -297,6 +305,7 @@ function Test-ADDCDiagHealth {
         $status       = 'Healthy'
         $failingTests = @()
 
+        try {
         # A single dropped ping/TCP attempt on an otherwise-healthy DC would
         # otherwise flip status to Unreachable and fire an alert immediately,
         # then another when it flips back - an alert storm on any flaky link.
@@ -327,8 +336,26 @@ function Test-ADDCDiagHealth {
                 $testResults  = ConvertFrom-ADOKDcDiagOutput -Lines $diag.Lines
                 $failingTests = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'Failed' } | ForEach-Object { $_.Key })
                 $status       = if ($failingTests.Count -gt 0) { 'Failing' } else { 'Healthy' }
+                $notRun = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'CouldNotRun' } | ForEach-Object { "$($_.Key) (could not run)" })
+                if ($notRun.Count -gt 0) {
+                    if ($failingTests.Count -eq 0) { $status = 'Unknown' }
+                    $failingTests = @($failingTests) + $notRun
+                }
+                if (@($testResults.GetEnumerator()).Count -eq 0) {
+                    # Access denied, bad name or a broken dcdiag run: nothing was tested.
+                    $status       = 'Unknown'
+                    $failingTests = @('dcdiag returned no test results')
+                }
             }
         }
+        }
+        catch {
+            # Fall through to the alert logic: a check that cannot run must alert.
+            Write-ADOKWarning "Health check failed for DC '$dc': $($_.Exception.Message)"
+            $status       = 'Unknown'
+            $failingTests = @("Health check threw an exception: $($_.Exception.Message)")
+        }
+        Write-ADOKLog -Message "$dc status=$status $($failingTests -join '; ')"
 
         $prev         = $previousState[$dc]
         $prevStatus   = if ($prev) { [string]$prev.LastStatus } else { $null }
@@ -349,7 +376,7 @@ function Test-ADDCDiagHealth {
                     if ($hoursSinceAlert -ge $RepeatAlertAfterHours) { $isReminder = $true }
                 }
                 else {
-                    Write-Warning "Could not parse LastAlertUtc value '$lastAlertUtc' for DC '$dc' - treating as no prior alert."
+                    Write-ADOKWarning "Could not parse LastAlertUtc value '$lastAlertUtc' for DC '$dc' - treating as no prior alert."
                 }
             }
         }
@@ -391,7 +418,7 @@ function Test-ADDCDiagHealth {
         })
       }
       catch {
-        Write-Warning "Health check failed for DC '$dc': $($_.Exception.Message)"
+        Write-ADOKWarning "Health check failed for DC '$dc': $($_.Exception.Message)"
         $newState[$dc] = @{
             LastStatus    = 'Unknown'
             FailingTests  = @("Health check threw an exception: $($_.Exception.Message)")
@@ -408,15 +435,6 @@ function Test-ADDCDiagHealth {
         })
       }
     }
-
-    # ============ PERSIST STATE ============
-
-    # Write to a temp file and rename into place - a rename on the same volume
-    # is atomic, so a process killed mid-write cannot leave a truncated/corrupt
-    # state file behind for the next run to trip over.
-    $stateTempPath = "$StateFilePath.tmp"
-    ($newState | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $stateTempPath -Encoding UTF8
-    Move-Item -LiteralPath $stateTempPath -Destination $StateFilePath -Force
 
     # ============ ALERT ============
 
@@ -474,7 +492,7 @@ $($rowsHtml -join "`n")
 
         foreach ($item in $alertItems) {
             $line = "[$severity] $($item.DomainController): $($item.PreviousStatus) -> $($item.CurrentStatus)$(if ($item.FailingTests.Count -gt 0) { ' (' + ($item.FailingTests -join '; ') + ')' })"
-            Write-Warning $line
+            Write-ADOKWarning $line
         }
 
         $logDir = Split-Path -Path $AlertLogPath -Parent
@@ -511,14 +529,35 @@ $($rowsHtml -join "`n")
                     Send-MailMessage @mailParams
                 }
                 catch {
-                    Write-Warning "Failed to send DC health alert email: $($_.Exception.Message). Alert was still logged to '$AlertLogPath'."
+                    Write-ADOKWarning "Failed to send DC health alert email: $($_.Exception.Message). Alert was still logged to '$AlertLogPath'."
+                    # Keep the previous state so the next run raises this alert again.
+                    foreach ($item in $alertItems) {
+                        if ($previousState[$item.DomainController]) {
+                            $newState[$item.DomainController] = $previousState[$item.DomainController]
+                        }
+                        else {
+                            $newState.Remove($item.DomainController)
+                        }
+                    }
                 }
             }
         }
         else {
-            Write-Warning "No -SmtpServer configured - alert was logged to '$AlertLogPath' and the console only."
+            Write-ADOKWarning "No -SmtpServer configured - alert was logged to '$AlertLogPath' and the console only."
         }
     }
 
+    # ============ PERSIST STATE ============
+
+    # Write to a temp file and rename into place - a rename on the same volume
+    # is atomic, so a process killed mid-write cannot leave a truncated/corrupt
+    # state file behind for the next run to trip over.
+    $stateTempPath = "$StateFilePath.tmp"
+    ($newState | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $stateTempPath -Encoding UTF8
+    Move-Item -LiteralPath $stateTempPath -Destination $StateFilePath -Force
+
     return $results
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

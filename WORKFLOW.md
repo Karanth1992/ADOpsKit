@@ -12,7 +12,7 @@ flowchart LR
 
     subgraph SETUP["⚙️ Setup"]
         WIZ["Register-ADOpsKit\nScheduledTasks\nInteractive wizard"]
-        SCR["Scripts written to\nC:\\ADOpsKit\\Reports\\Scripts\\"]
+        SCR["Scripts written to\nC:\\ADOpsKit\\TaskScripts\\"]
         TSK["Windows Task Scheduler\n\\ADOpsKit\\ · 8 tasks"]
         MOD --> WIZ
         WIZ --> SCR
@@ -27,8 +27,8 @@ flowchart LR
     end
 
     subgraph OUTPUT["📂 Output"]
-        REPORTS["C:\\ADOpsKit\\Reports\\\nDated HTML · CSV · JSON"]
-        LOGS["C:\\ADOpsKit\\Reports\\Logs\\\nTranscript per task"]
+        REPORTS["C:\\Temp\\Reports\\\nDated HTML · CSV · JSON"]
+        LOGS["C:\\Temp\\Reports\\Logs\\\nTranscript per task"]
         EMAIL["Email Delivery\nReport attached per task"]
         DAILY & WEEKLY & MANUAL --> REPORTS & LOGS
         REPORTS --> EMAIL
@@ -131,9 +131,9 @@ flowchart TD
 ## 5 · Output Folder Structure
 
 ```
-C:\ADOpsKit\Reports\
+C:\Temp\Reports\
 ├── Get-ADForestHealth\
-│   └── 2026-06-30_ADHealth_Karanth.Lab.html
+│   └── 2026-06-30_ADHealth_contoso.com.html
 ├── Test-DCPortHealth\
 │   └── 2026-06-30_DCPortHealth.csv
 ├── Get-AccountLockoutReport\

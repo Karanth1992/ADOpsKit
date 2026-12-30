@@ -81,7 +81,7 @@ function Invoke-ADRealtimeHeartbeat {
         - `ADRealtimeHeartbeat-State.json`
 
         Default output folder:
-        - `C:\ADOpsKit\Reports\Invoke-ADRealtimeHeartbeat`
+        - `C:\Temp\Reports\Invoke-ADRealtimeHeartbeat`
 
         HTML/email styling standard:
         - Dark navy banner comparable to `#27425D`
@@ -122,7 +122,7 @@ function Invoke-ADRealtimeHeartbeat {
 
     .PARAMETER OutputFolder
         Folder where HTML, JSON, history, and alert state files are written.
-        Defaults to `C:\ADOpsKit\Reports\Invoke-ADRealtimeHeartbeat`.
+        Defaults to `C:\Temp\Reports\Invoke-ADRealtimeHeartbeat`.
 
     .PARAMETER ReportRetentionDays
         Deletes dated HTML and JSON history files older than this many days from
@@ -325,7 +325,7 @@ function Invoke-ADRealtimeHeartbeat {
         [string]$ScopeValue,
 
         [ValidateNotNullOrEmpty()]
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Invoke-ADRealtimeHeartbeat',
+        [string]$OutputFolder = 'C:\Temp\Reports\Invoke-ADRealtimeHeartbeat',
 
         [ValidateRange(1, 3650)]
         [int]$ReportRetentionDays = 30,
@@ -371,6 +371,8 @@ function Invoke-ADRealtimeHeartbeat {
 
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Invoke-ADRealtimeHeartbeat' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     $script:ScriptVersion = '1.1'
     $script:ScriptName = 'Invoke-ADRealtimeHeartbeat'
@@ -1189,7 +1191,7 @@ function Invoke-ADRealtimeHeartbeat {
             # instead; Save-AlertState below now writes atomically so this should
             # only happen for files written before that fix, or from external
             # interference with the file.
-            Write-Warning "Could not parse alert state file '$Path' - treating as no prior state. $($_.Exception.Message)"
+            Write-ADOKWarning "Could not parse alert state file '$Path' - treating as no prior state. $($_.Exception.Message)"
             return $state
         }
 
@@ -1620,6 +1622,10 @@ function Invoke-ADRealtimeHeartbeat {
     }
 
     $resultsArray = @($results)
+    foreach ($item in $resultsArray) {
+        $level = if ($item.OverallStatus -in 'Healthy', 'OK') { 'INFO' } else { 'WARN' }
+        Write-ADOKLog -Level $level -Message "$($item.Server) status=$($item.OverallStatus) $($item.IssueSummary)"
+    }
 
     $reportHtml = New-HeartbeatHtmlReport -Result $resultsArray -ScopeText $resolvedScopeValue
     $reportJsonObject = [pscustomobject]@{
@@ -1655,19 +1661,19 @@ function Invoke-ADRealtimeHeartbeat {
             Send-AlertEmailMessage -Notification $notification
         }
         catch {
-            Write-Warning "Failed to send alert email for $($notification.ComputerName): $($_.Exception.Message)"
+            Write-ADOKWarning "Failed to send alert email for $($notification.ComputerName): $($_.Exception.Message)"
             $failedNotifications.Add("$($notification.ComputerName) (email)")
         }
         try {
             Send-SlackAlertMessage -Notification $notification -ResolvedSlackWebhookUrl $resolvedSlackWebhookUrl
         }
         catch {
-            Write-Warning "Failed to send Slack alert for $($notification.ComputerName): $($_.Exception.Message)"
+            Write-ADOKWarning "Failed to send Slack alert for $($notification.ComputerName): $($_.Exception.Message)"
             $failedNotifications.Add("$($notification.ComputerName) (Slack)")
         }
     }
     if ($failedNotifications.Count -gt 0) {
-        Write-Warning "$($failedNotifications.Count) notification(s) failed to send: $($failedNotifications -join ', ')"
+        Write-ADOKWarning "$($failedNotifications.Count) notification(s) failed to send: $($failedNotifications -join ', ')"
     }
 
     Save-AlertState -State $notificationPlan.UpdatedState -Path $stateFilePath
@@ -1684,6 +1690,7 @@ function Invoke-ADRealtimeHeartbeat {
         # would show. Make a best-effort attempt to notify through the same
         # channels as a normal DC alert before exiting non-zero.
         $failureMessage = $_.Exception.Message
+        Write-ADOKLog -Level ERROR -Message "AD Real-Time Monitor failed: $failureMessage"
         Write-Error "AD Real-Time Monitor failed: $failureMessage"
 
         $selfFailureNotification = [pscustomobject]@{
@@ -1710,17 +1717,20 @@ function Invoke-ADRealtimeHeartbeat {
             Send-AlertEmailMessage -Notification $selfFailureNotification -ErrorAction Stop
         }
         catch {
-            Write-Warning "Could not send self-failure email notification: $($_.Exception.Message)"
+            Write-ADOKWarning "Could not send self-failure email notification: $($_.Exception.Message)"
         }
 
         try {
             Send-SlackAlertMessage -Notification $selfFailureNotification -ResolvedSlackWebhookUrl $resolvedSlackWebhookUrl -ErrorAction Stop
         }
         catch {
-            Write-Warning "Could not send self-failure Slack notification: $($_.Exception.Message)"
+            Write-ADOKWarning "Could not send self-failure Slack notification: $($_.Exception.Message)"
         }
 
         throw
     }
 
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

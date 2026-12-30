@@ -20,6 +20,18 @@ Looking for other scripts? Standalone (non-module) AD scripts live in [powershel
 Install-Module ADOpsKit
 ```
 
+To copy a checkout to a management server over SMB (no WinRM):
+
+```powershell
+.\Tools\Install-ADOpsKitToServer.ps1 -ComputerName MGMT01 -WhatIf
+```
+
+Remove `-WhatIf` to install; add `-Force` to replace the same version.
+
+## Logging
+
+Every function writes `<FunctionName>_yyyyMMdd.log` to `C:\Temp\Reports`: start (user, host, parameters with secrets masked), warnings, errors and end. Change the folder with the `ADOPSKIT_LOG_PATH` environment variable and the retention (default 30 days, `0` keeps all) with `ADOPSKIT_LOG_RETENTION_DAYS`. Set them machine-wide so scheduled tasks use them too.
+
 Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows). Remote collection uses LDAP, SMB, RPC and WMI over DCOM — WinRM/PSRemoting is not required.
 
 ## Functions

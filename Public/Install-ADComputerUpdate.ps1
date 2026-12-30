@@ -30,7 +30,7 @@ function Install-ADComputerUpdate {
 
     All actions per computer are isolated in try/catch so one offline or failed
     host does not stop remediation for the rest of the OU. Writes a timestamped
-    CSV log under C:\ADOpsKit\Reports\Install-ADComputerUpdate\ by default and
+    CSV log under C:\Temp\Reports\Install-ADComputerUpdate\ by default and
     returns structured result objects.
 
 .PARAMETER SearchBase
@@ -47,14 +47,18 @@ function Install-ADComputerUpdate {
 .PARAMETER AllowReboot
     If specified, calls Win32_OperatingSystem.Reboot over DCOM on computers that
     report PendingReboot = $true (gated by ShouldProcess / -WhatIf).
-    Defaults to $false (never auto-reboot).
+    Defaults to $false (never auto-reboot). No reboot is sent while an install
+    is running (RebootAction = 'Deferred (install in progress)').
+    It does not wait between computers, so every host already pending a reboot
+    restarts at about the same time. Do not use it on domain controllers; use
+    Restart-ADComputerPendingReboot, which restarts one at a time.
 
 .PARAMETER TimeoutSeconds
     TCP port 135 pre-flight timeout in seconds per computer. Default is 3.
 
 .PARAMETER OutputFolder
     Folder where the CSV remediation log is written.
-    Defaults to C:\ADOpsKit\Reports\Install-ADComputerUpdate.
+    Defaults to C:\Temp\Reports\Install-ADComputerUpdate.
 
 .PARAMETER Credential
     Optional credential for DCOM CIM sessions to remote computers.
@@ -104,12 +108,14 @@ function Install-ADComputerUpdate {
         [ValidateRange(1, 60)]
         [int]$TimeoutSeconds = 3,
 
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Install-ADComputerUpdate',
+        [string]$OutputFolder = 'C:\Temp\Reports\Install-ADComputerUpdate',
 
         [System.Management.Automation.PSCredential]$Credential
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Install-ADComputerUpdate' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # ============ CONFIGURATION & INPUT NORMALIZATION ============
 
@@ -139,6 +145,7 @@ function Install-ADComputerUpdate {
         Sort-Object Name)
 
     if ($computers.Count -eq 0) {
+        Write-ADOKLog -Level ERROR -Message "No computers were found in OU '$SearchBase'. No update actions were performed."
         Write-Error "No computers were found in OU '$SearchBase'. No update actions were performed."
         return
     }
@@ -208,8 +215,19 @@ function Install-ADComputerUpdate {
             }
 
             # Query SCCM client SDK for matching update.
-            $sccmUpdates = @(Get-CimInstance -CimSession $cimSession -Namespace 'root/ccm/ClientSDK' `
-                -ClassName 'CCM_SoftwareUpdate' -Filter "ArticleID='$kbNumeric'" -ErrorAction Stop)
+            $sccmUpdates = @()
+            $sccmError   = $null
+            try {
+                $sccmUpdates = @(Get-CimInstance -CimSession $cimSession -Namespace 'root/ccm/ClientSDK' `
+                    -ClassName 'CCM_SoftwareUpdate' -Filter "ArticleID='$kbNumeric'" -ErrorAction Stop)
+            }
+            catch {
+                $sccmError = $_.Exception.Message
+                if ($qfeMatches.Count -eq 0) {
+                    $record.SccmEvaluationState = 'ClientUnavailable'
+                    throw "The SCCM client could not be queried, so $kbNormal cannot be installed from here: $sccmError"
+                }
+            }
 
             $targetUpdate = $null
             if ($sccmUpdates.Count -gt 0) {
@@ -222,7 +240,7 @@ function Install-ADComputerUpdate {
                 }
             }
             else {
-                $record.SccmEvaluationState = 'NotFound'
+                $record.SccmEvaluationState = if ($sccmError) { 'ClientUnavailable' } else { 'NotFound' }
             }
 
             $sccmInstalled = ($null -ne $targetUpdate -and [int]$targetUpdate.ComplianceState -eq 1)
@@ -282,7 +300,7 @@ function Install-ADComputerUpdate {
             }
 
             # Optional reboot ONLY when explicitly requested and reboot is already pending.
-            if ($AllowReboot -and $osPendingReboot -and $record.Status -notin @('WhatIf')) {
+            if ($AllowReboot -and $osPendingReboot -and $record.Status -notin @('WhatIf', 'InstallTriggered', 'AlreadyInProgress')) {
                 if ($PSCmdlet.ShouldProcess($targetName, "Reboot computer to finish $kbNormal installation")) {
                     $osInstance = Get-CimInstance -CimSession $cimSession -ClassName 'Win32_OperatingSystem' -ErrorAction Stop
                     $rebootResult = Invoke-CimMethod -InputObject $osInstance -MethodName 'Reboot' -ErrorAction Stop
@@ -299,6 +317,10 @@ function Install-ADComputerUpdate {
                     $record.RebootAction = 'WhatIf'
                 }
             }
+            elseif ($osPendingReboot -and $AllowReboot -and $record.Status -in @('InstallTriggered', 'AlreadyInProgress')) {
+                $record.RebootAction = 'Deferred (install in progress)'
+                Write-ADOKWarn "$targetName : Reboot deferred so the running installation is not interrupted."
+            }
             elseif ($osPendingReboot -and -not $AllowReboot) {
                 $record.RebootAction = 'None (operator-controlled)'
             }
@@ -309,7 +331,7 @@ function Install-ADComputerUpdate {
             Write-ADOKWarn "$targetName : Error - $($_.Exception.Message)"
         }
         finally {
-            if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+            if ($cimSession) { Remove-CimSession -CimSession $cimSession -WhatIf:$false -Confirm:$false }
         }
 
         $results.Add([PSCustomObject]$record)
@@ -330,6 +352,7 @@ function Install-ADComputerUpdate {
                 Write-ADOKOk "Remediation log exported to: $exportPath"
             }
             catch {
+                Write-ADOKLog -Level ERROR -Message "Failed to export remediation log to '$exportPath': $($_.Exception.Message)"
                 Write-Error "Failed to export remediation log to '$exportPath': $($_.Exception.Message)"
             }
         }
@@ -350,4 +373,7 @@ function Install-ADComputerUpdate {
     Write-Host "  Offline/Unavailable  : $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { 'Yellow' } else { 'Green' })
 
     return $results
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

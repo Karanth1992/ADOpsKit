@@ -1,5 +1,10 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
+BeforeAll {
+    # Keep test runs out of the real C:\Temp\Reports.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+}
+
 Describe "Restart-ADComputerPendingReboot" {
 
     Context "Function shape and parameter defaults" {
@@ -11,10 +16,10 @@ Describe "Restart-ADComputerPendingReboot" {
             $cmd.Parameters.ContainsKey('Confirm') | Should -BeTrue
         }
 
-        It "Should default OutputFolder to C:\ADOpsKit\Reports\Restart-ADComputerPendingReboot" {
+        It "Should default OutputFolder to C:\Temp\Reports\Restart-ADComputerPendingReboot" {
             $ast   = (Get-Command Restart-ADComputerPendingReboot).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputFolder' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Restart-ADComputerPendingReboot'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Restart-ADComputerPendingReboot'
         }
 
         It "Should default MaxWaitMinutes to 10 and PollIntervalSeconds to 15" {
@@ -175,5 +180,36 @@ Describe "Restart-ADComputerPendingReboot" {
             $res[0].Status | Should -Be 'RecoveredWithServiceIssues'
             Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 1 -ParameterFilter { $MethodName -eq 'Reboot' }
         }
+    }
+}
+
+Describe 'Restart-ADComputerPendingReboot under -WhatIf' {
+    BeforeAll {
+        if (-not (Get-Command Get-ADComputer -ErrorAction SilentlyContinue)) {
+            function global:Get-ADComputer { param([string]$SearchBase, [string]$Filter, [string[]]$Properties) }
+        }
+    }
+
+    It 'reports a pending reboot without restarting' {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Get-ADComputer { [pscustomobject]@{ Name = 'SRV01'; DNSHostName = 'SRV01.contoso.com'; Enabled = $true } }
+        Mock -ModuleName ADOpsKit Test-ADOKTcpPort { $true }
+        Mock -ModuleName ADOpsKit New-ADOKDcomCimSession {
+            New-CimSession -ComputerName $ComputerName -SessionOption (New-CimSessionOption -Protocol Dcom) -SkipTestConnection
+        }
+        Mock -ModuleName ADOpsKit Remove-CimSession { }
+        Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { $true }
+        Mock -ModuleName ADOpsKit Get-CimInstance {
+            if ($ClassName -eq 'Win32_OperatingSystem') {
+                New-CimInstance -ClassName 'Win32_OperatingSystem' -ClientOnly -Property @{ CSName = 'SRV01'; LastBootUpTime = [datetime]'2026-12-18T10:00:00' }
+            }
+        }
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0 } }
+
+        $result = Restart-ADComputerPendingReboot -SearchBase 'OU=Servers,DC=contoso,DC=com' -OutputFolder (Join-Path $TestDrive 'whatif') -WhatIf
+        $result.PendingSource | Should -Not -Be 'None'
+        $result.RebootAction | Should -Not -Be 'Rebooted'
+        Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 0 -Exactly
     }
 }

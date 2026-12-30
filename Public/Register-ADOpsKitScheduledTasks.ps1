@@ -30,6 +30,7 @@ function Register-ADOpsKitScheduledTasks {
         - Runs under the specified service account or gMSA
         - Writes dated reports to OutputBasePath\<FunctionName>\yyyy-MM-dd_<report>
         - Logs transcript to OutputBasePath\Logs\<FunctionName>.log
+        - Writes the task scripts to C:\ADOpsKit\TaskScripts
           (rotated to .log.old when it exceeds 10 MB)
         - Optionally emails the report as an attachment via SMTP after each run
         - Deletes its own reports older than RetentionDays after each run
@@ -53,7 +54,7 @@ function Register-ADOpsKitScheduledTasks {
 
 .PARAMETER OutputBasePath
     Root folder for all reports, logs, task scripts, and the saved config.
-    Defaults to C:\ADOpsKit\Reports
+    Defaults to C:\Temp\Reports
 
 .PARAMETER ConfigPath
     Path to a previously saved ADOpsKitTasks.config.json. Replays the saved
@@ -72,7 +73,7 @@ function Register-ADOpsKitScheduledTasks {
     Register-ADOpsKitScheduledTasks -OutputBasePath 'D:\Reports\ADOpsKit' -RetentionDays 30
 
 .EXAMPLE
-    Register-ADOpsKitScheduledTasks -ConfigPath 'C:\ADOpsKit\Reports\ADOpsKitTasks.config.json'
+    Register-ADOpsKitScheduledTasks -ConfigPath 'C:\Temp\Reports\ADOpsKitTasks.config.json'
 
 .EXAMPLE
     Register-ADOpsKitScheduledTasks -WhatIf
@@ -86,7 +87,7 @@ function Register-ADOpsKitScheduledTasks {
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        [string]$OutputBasePath = 'C:\ADOpsKit\Reports',
+        [string]$OutputBasePath = 'C:\Temp\Reports',
 
         [ValidateNotNullOrEmpty()]
         [string]$ConfigPath,
@@ -98,6 +99,8 @@ function Register-ADOpsKitScheduledTasks {
     #Requires -RunAsAdministrator
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Register-ADOpsKitScheduledTasks' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
     $ErrorActionPreference = 'Stop'
 
     # --- helpers ---
@@ -285,7 +288,7 @@ namespace ADOpsKitInternal {
             Import-Module ActiveDirectory -ErrorAction Stop -Verbose:$false
             return [bool](Test-ADServiceAccount -Identity $name -ErrorAction Stop)
         } catch {
-            Write-Warning "Could not verify gMSA '$Account': $($_.Exception.Message)"
+            Write-ADOKWarning "Could not verify gMSA '$Account': $($_.Exception.Message)"
             return $null
         }
     }
@@ -314,7 +317,7 @@ namespace ADOpsKitInternal {
             Set-Acl -LiteralPath $Path -AclObject $acl
             Write-Host "  [OK] Restricted permissions on $Path (SYSTEM, Administrators, $Account)" -ForegroundColor Green
         } catch {
-            Write-Warning "Could not restrict permissions on '$Path': $($_.Exception.Message). Task scripts may contain SMTP credentials - restrict access manually."
+            Write-ADOKWarning "Could not restrict permissions on '$Path': $($_.Exception.Message). Task scripts may contain SMTP credentials - restrict access manually."
         }
     }
 
@@ -329,8 +332,10 @@ namespace ADOpsKitInternal {
             [string]$Password,
             [switch]$IsGmsa,
             [string]$BasePath,
+            [string]$ScriptsPath = 'C:\ADOpsKit\TaskScripts',
             [int]$RetentionDays,
-            [hashtable]$EmailConfig
+            [hashtable]$EmailConfig,
+            [string]$ModuleReference = 'ADOpsKit'
         )
 
         if (-not $PSCmdlet.ShouldProcess("\ADOpsKit\$TaskName", 'Register scheduled task and write task script')) { return }
@@ -374,6 +379,7 @@ namespace ADOpsKitInternal {
     # --- Email report ---
     try {
         `$reportFiles = Get-ChildItem -Path '$sqReportDir' -File -ErrorAction SilentlyContinue |
+                        Where-Object { `$_.LastWriteTime -ge `$runStart } |
                         Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if (`$reportFiles) {
             `$mailParams = @{
@@ -391,8 +397,8 @@ $credLine
             Send-MailMessage @mailParams
             Write-Host '  Report emailed to $sqTo'
         } else {
-            Write-Warning "No report file found to email for $TaskName"
-            `$exitCode = 2
+            # Not a failure by itself: some reports write no file when there is nothing to report.
+            Write-Warning "This run produced no report file to email for $TaskName"
         }
     } catch {
         Write-Warning "Email failed for $TaskName : `$_"
@@ -418,7 +424,7 @@ $credLine
         }
 
         # Write script to a .ps1 file - avoids all escaping issues with -Command
-        $scriptDir  = Join-Path $BasePath 'Scripts'
+        $scriptDir  = $ScriptsPath
         if (-not (Test-Path -LiteralPath $scriptDir)) { New-Item -ItemType Directory -Path $scriptDir -Force | Out-Null }
         $scriptFile = Join-Path $scriptDir "$TaskName.ps1"
 
@@ -433,8 +439,14 @@ if ((Test-Path -LiteralPath `$logFile) -and ((Get-Item -LiteralPath `$logFile).L
 Start-Transcript -Path `$logFile -Append -Force
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Import-Module ADOpsKit -ErrorAction Stop
-    $ScriptBlock
+    Import-Module '$(ConvertTo-EscapedLiteral $ModuleReference)' -ErrorAction Stop
+    `$runStart = Get-Date
+    # The functions report many failures with Write-Error, which does not throw.
+    & {
+        $ScriptBlock
+    } 2>&1 | ForEach-Object {
+        if (`$_ -is [System.Management.Automation.ErrorRecord]) { Write-Warning "`$_"; `$exitCode = 1 } else { `$_ }
+    }
 $emailBlock
 $retentionBlock
 } catch {
@@ -466,6 +478,7 @@ exit `$exitCode
                 -User $Account -Password $Password -RunLevel Highest | Out-Null
         }
 
+        Write-ADOKLog -Message "Registered scheduled task \ADOpsKit\$TaskName"
         Write-Host "  [OK] Registered: \ADOpsKit\$TaskName" -ForegroundColor Green
     }
 
@@ -608,7 +621,7 @@ exit `$exitCode
                     }
                 }
                 'Unknown' {
-                    Write-Warning "Could not validate credentials: $($check.Message)"
+                    Write-ADOKWarning "Could not validate credentials: $($check.Message)"
                     if ((Read-Host "  Continue anyway? (Y/N)") -match '^[Yy]') {
                         Write-Host "  [SKIP] Proceeding with unvalidated credentials." -ForegroundColor Yellow
                         $credentialsOk = $true
@@ -648,7 +661,7 @@ exit `$exitCode
         foreach ($t in $cfgTasks) {
             $name = [string](Get-ConfigProp $t 'Name' '')
             if ($allFunctions -notcontains $name) {
-                Write-Warning "Skipping unknown function in config: '$name'"
+                Write-ADOKWarning "Skipping unknown function in config: '$name'"
                 continue
             }
             $freq = [string](Get-ConfigProp $t 'Frequency' 'Daily')
@@ -661,7 +674,7 @@ exit `$exitCode
             if (-not [datetime]::TryParseExact($timeStr, [string[]]@('HH:mm', 'H:mm'),
                     [System.Globalization.CultureInfo]::InvariantCulture,
                     [System.Globalization.DateTimeStyles]::None, [ref]$parsedTime)) {
-                Write-Warning "Invalid time '$timeStr' for $name in config - using 06:00."
+                Write-ADOKWarning "Invalid time '$timeStr' for $name in config - using 06:00."
                 $timeStr = '06:00'
             }
             $trigger = if ($freq -eq 'Weekly') {
@@ -706,7 +719,7 @@ exit `$exitCode
             }
         }
         if ($taskConfigs.Count -eq 0) {
-            Write-Warning "No valid tasks found in config file - nothing to register."
+            Write-ADOKWarning "No valid tasks found in config file - nothing to register."
             return
         }
     } else {
@@ -828,7 +841,7 @@ exit `$exitCode
 
     # --- Lock down the Scripts folder (defense in depth; task scripts hold at
     #     most a machine-scoped DPAPI-encrypted SMTP password, no plaintext) ---
-    $scriptDir = Join-Path $OutputBasePath 'Scripts'
+    $scriptDir = 'C:\ADOpsKit\TaskScripts'
     if (-not (Test-Path -LiteralPath $scriptDir)) {
         if ($PSCmdlet.ShouldProcess($scriptDir, 'Create Scripts folder')) {
             New-Item -ItemType Directory -Path $scriptDir -Force | Out-Null
@@ -856,6 +869,13 @@ exit `$exitCode
         'Get-ADReplicationTopologyDiagram' = "`$date = Get-Date -Format 'yyyy-MM-dd'; Get-ADReplicationTopologyDiagram -OutputPath `"$dqBase\Get-ADReplicationTopologyDiagram\`${date}_ADReplicationTopology.html`""
     }
 
+    # An all-users install is loaded by name so tasks follow upgrades. From anywhere
+    # else, a task must name this copy, or it loads whatever version is installed.
+    $moduleRoot      = Split-Path -Path $PSScriptRoot -Parent
+    $allUsersModules = Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules\'
+    $moduleReference = if ($moduleRoot.StartsWith($allUsersModules, [System.StringComparison]::OrdinalIgnoreCase)) { 'ADOpsKit' }
+                       else { Join-Path $moduleRoot 'ADOpsKit.psd1' }
+
     foreach ($cfg in $taskConfigs) {
         New-ADOpsKitTask `
             -TaskName      $cfg.Name `
@@ -867,7 +887,8 @@ exit `$exitCode
             -IsGmsa:$isGmsa `
             -BasePath      $OutputBasePath `
             -RetentionDays $RetentionDays `
-            -EmailConfig   $cfg.EmailConfig
+            -EmailConfig   $cfg.EmailConfig `
+            -ModuleReference $moduleReference
     }
 
     # --- Save replayable config (never contains passwords) ---
@@ -907,7 +928,7 @@ exit `$exitCode
             }
             $configExport | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configFile -Encoding UTF8
         } catch {
-            Write-Warning "Could not save config file '$configFile': $($_.Exception.Message)"
+            Write-ADOKWarning "Could not save config file '$configFile': $($_.Exception.Message)"
         }
     }
 
@@ -941,4 +962,7 @@ exit `$exitCode
     Write-Host ""
     Write-Host "  Test a task immediately:"
     Write-Host "    Start-ScheduledTask -TaskPath '\ADOpsKit\' -TaskName 'Test-DCPortHealth'" -ForegroundColor DarkGray
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

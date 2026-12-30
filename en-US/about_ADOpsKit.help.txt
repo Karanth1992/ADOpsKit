@@ -26,9 +26,15 @@ INSTALLATION
 
 OUTPUT PATHS
     By default all reports are saved to:
-        C:\ADOpsKit\Reports\<FunctionName>\yyyy-MM-dd_<ReportName>
+        C:\Temp\Reports\<FunctionName>\yyyy-MM-dd_<ReportName>
 
     Override the path using the -OutputPath or -OutputFolder parameter on any function.
+
+LOGGING
+    Every function writes <FunctionName>_yyyyMMdd.log to C:\Temp\Reports with
+    start, warning, error and end entries. Secrets are masked. Environment
+    variables ADOPSKIT_LOG_PATH and ADOPSKIT_LOG_RETENTION_DAYS (default 30,
+    0 keeps all) change the folder and retention.
 
 SCHEDULED TASKS
     Use Register-ADOpsKitScheduledTasks to interactively set up Windows Scheduled
@@ -43,7 +49,7 @@ SCHEDULED TASKS
     up after each run, and task exit codes surface failures in Task Scheduler.
 
         Register-ADOpsKitScheduledTasks
-        Register-ADOpsKitScheduledTasks -ConfigPath 'C:\ADOpsKit\Reports\ADOpsKitTasks.config.json'
+        Register-ADOpsKitScheduledTasks -ConfigPath 'C:\Temp\Reports\ADOpsKitTasks.config.json'
 
 FUNCTIONS
     Get-ADReplicationTopologyDiagram

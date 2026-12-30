@@ -27,7 +27,7 @@ function Get-ADReplicationTopologyDiagram {
 
 .PARAMETER OutputPath
     Full path for the HTML report file.
-    Defaults to C:\ADOpsKit\Reports\Get-ADReplicationTopologyDiagram\<date>_ADReplicationTopology.html
+    Defaults to C:\Temp\Reports\Get-ADReplicationTopologyDiagram\<date>_ADReplicationTopology.html
 
 .PARAMETER IncludeAllDomains
     When specified the function queries every domain in the forest via its
@@ -52,11 +52,13 @@ function Get-ADReplicationTopologyDiagram {
     [CmdletBinding()]
     param(
         [string]$DomainController,
-        [string]$OutputPath = "C:\ADOpsKit\Reports\Get-ADReplicationTopologyDiagram\$(Get-Date -Format 'yyyy-MM-dd')_ADReplicationTopology.html",
+        [string]$OutputPath = "C:\Temp\Reports\Get-ADReplicationTopologyDiagram\$(Get-Date -Format 'yyyy-MM-dd')_ADReplicationTopology.html",
         [switch]$IncludeAllDomains
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADReplicationTopologyDiagram' -BoundParameters $PSBoundParameters
+    try {
     $ErrorActionPreference = 'Stop'
 
     #region -- verify repadmin is available ---------------------------------------
@@ -837,4 +839,7 @@ $svgDiagram
     Write-Host "  Output: $outputFile" -ForegroundColor Green
 
     #endregion
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

@@ -46,6 +46,8 @@ function Enable-DCPerformanceBaseline {
     param()
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Enable-DCPerformanceBaseline' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
     $ResultWaitSeconds = 30
     $remoteLogFolder = 'C:\PerfLogs\DC_Baseline'
     $remoteScriptPath = "$remoteLogFolder\Deploy-Baseline.ps1"
@@ -72,7 +74,9 @@ try {
     }
     $result.FolderReady = $true
 
-    $createOutput = & logman.exe create counter DC_Baseline_Monitoring `
+    $null = & logman.exe query DC_Baseline_Monitoring 2>&1
+    $exists = $LASTEXITCODE -eq 0
+    $createOutput = if ($exists) { 'Already exists' } else { & logman.exe create counter DC_Baseline_Monitoring `
         -c "\Processor(_Total)\% Processor Time" `
            "\Memory\Available MBytes" `
            "\Memory\Pages/sec" `
@@ -88,12 +92,13 @@ try {
         -f bincirc `
         -max 500 `
         -v mmddhhmm `
-        -cnf 01:00:00 2>&1 | Out-String
-    $result.CollectorCreateExitCode = $LASTEXITCODE
+        -cnf 01:00:00 2>&1 | Out-String }
+    $result.CollectorCreateExitCode = if ($exists) { 0 } else { $LASTEXITCODE }
     $result.CollectorCreateOutput   = $createOutput.Trim()
 
     $startOutput = & logman.exe start DC_Baseline_Monitoring 2>&1 | Out-String
-    $result.CollectorStartExitCode = $LASTEXITCODE
+    # -2147020576 is what logman returns for a collector that is already running.
+    $result.CollectorStartExitCode = if ($exists -and $LASTEXITCODE -eq -2147020576) { 0 } else { $LASTEXITCODE }
     $result.CollectorStartOutput   = $startOutput.Trim()
 }
 catch {
@@ -137,10 +142,10 @@ finally {
                     -Arguments @{ CommandLine = "powershell.exe -NonInteractive -ExecutionPolicy Bypass -File `"$remoteScriptPath`"" } -ErrorAction Stop
             }
             finally {
-                if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+                if ($cimSession) { Remove-CimSession -CimSession $cimSession -WhatIf:$false -Confirm:$false }
             }
             if ($launch.ReturnValue -ne 0) {
-                Write-Warning "  [WARN] Could not launch deployment process on $DC (WMI ReturnValue: $($launch.ReturnValue))"
+                Write-ADOKWarning "  [WARN] Could not launch deployment process on $DC (WMI ReturnValue: $($launch.ReturnValue))"
                 continue
             }
 
@@ -152,35 +157,40 @@ finally {
             }
 
             if (-not (Test-Path -LiteralPath $uncResultPath)) {
-                Write-Warning "  [WARN] Timed out after $ResultWaitSeconds second(s) waiting for deployment result from $DC"
+                Write-ADOKWarning "  [WARN] Timed out after $ResultWaitSeconds second(s) waiting for deployment result from $DC"
                 continue
             }
 
             $deployResult = Get-Content -LiteralPath $uncResultPath -Raw | ConvertFrom-Json
 
             if ($deployResult.Error) {
-                Write-Warning "  [WARN] Deployment script reported an error on $DC : $($deployResult.Error)"
+                Write-ADOKWarning "  [WARN] Deployment script reported an error on $DC : $($deployResult.Error)"
                 continue
             }
 
             if ($deployResult.CollectorCreateExitCode -eq 0) {
-                Write-Host "  [OK] Data Collector Set created on $DC"
+                Write-Host "  [OK] Data Collector Set present on $DC"
             }
             else {
-                Write-Warning "  [WARN] logman create exited $($deployResult.CollectorCreateExitCode) on $DC : $($deployResult.CollectorCreateOutput)"
+                Write-ADOKWarning "  [WARN] logman create exited $($deployResult.CollectorCreateExitCode) on $DC : $($deployResult.CollectorCreateOutput)"
             }
 
             if ($deployResult.CollectorStartExitCode -eq 0) {
-                Write-Host "  [OK] Data Collector Set started on $DC"
+                Write-ADOKLog -Message "Data Collector Set running on $DC"
+                Write-Host "  [OK] Data Collector Set running on $DC"
             }
             else {
-                Write-Warning "  [WARN] logman start exited $($deployResult.CollectorStartExitCode) on $DC : $($deployResult.CollectorStartOutput)"
+                Write-ADOKWarning "  [WARN] logman start exited $($deployResult.CollectorStartExitCode) on $DC : $($deployResult.CollectorStartOutput)"
             }
         }
         catch {
+            Write-ADOKLog -Level ERROR -Message "Failed to contact $DC : $_"
             Write-Error "Failed to contact $DC : $_"
         }
     }
 
     Write-Host "`nDone. Review warnings above for any DCs that need attention." -ForegroundColor Cyan
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

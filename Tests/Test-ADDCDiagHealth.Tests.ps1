@@ -1,5 +1,10 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
+BeforeAll {
+    # Keep test runs out of the real C:\Temp\Reports.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+}
+
 Describe "Test-ADDCDiagHealth" {
 
     Context "Parameter defaults" {
@@ -22,10 +27,10 @@ Describe "Test-ADDCDiagHealth" {
             $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\State\\Test-ADDCDiagHealth\.state\.json'
         }
 
-        It "Should default AlertLogPath to C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv" {
+        It "Should default AlertLogPath to C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv" {
             $ast   = (Get-Command Test-ADDCDiagHealth).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'AlertLogPath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Test-ADDCDiagHealth\\AlertLog\.csv'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Test-ADDCDiagHealth\\AlertLog\.csv'
         }
 
         It "Should default SmtpPort to 25" {

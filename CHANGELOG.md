@@ -11,6 +11,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## ADOpsKit Module
 
+### [Unreleased]
+
+Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Eight read-only functions were also run against a single-DC lab domain. Not run on PowerShell 7.
+
+#### Added
+- Operational log for every function (`C:\Temp\Reports`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
+- `Tools\Install-ADOpsKitToServer.ps1` copies the module to a management server over SMB and verifies it.
+
+#### Changed
+- Reports default to `C:\Temp\Reports\<FunctionName>\` (was `C:\ADOpsKit\Reports`). Re-register existing scheduled tasks; their scripts now go to `C:\ADOpsKit\TaskScripts`. State files stay under `C:\ADOpsKit`.
+- An unexpected terminating error now stops a function and is logged.
+- `Test-DCPortHealth` shows UDP ports 137/138 as `NotTested`.
+- `Test-ADDCDiagHealth` alerts on `Unknown` results.
+- `Install-ADComputerUpdate -AllowReboot` defers the reboot while an install is running.
+- Generated scheduled tasks exit 1 on any function error and email only files written by that run.
+
+#### Fixed
+- `Get-ADForestHealth` showed low free disk space as green, and missing results without a colour.
+- `Test-ADDCDiagHealth` reported `Healthy` when dcdiag returned no tests, and lost an alert if the email failed.
+- `Get-InsecureLDAPBinds` and `Get-DCDecommissionReadiness` reported "nothing found" when the query failed; the latter could also lose its whole report.
+- A failed pending-reboot check was reported as no reboot pending.
+- Under `-WhatIf`, the pending-reboot check was skipped and CIM sessions were left open.
+- DC diagnostics that were denied permission were reported as failures.
+- Rerunning `Enable-DCPerformanceBaseline` warned that create and start had failed.
+- Tasks from `Register-ADOpsKitScheduledTasks` could load a different installed version of the module.
+- `Install-ADComputerUpdate` reported `Invalid namespace` for a computer without the SCCM client; it now says the client is unavailable, and reports an installed update as installed.
+- `Get-ADForestHealth` and `Test-ADDCDiagHealth` reported `DFSREvent`/`KccEvent` as failed when the DC's event logs could not be read; they now show Unknown.
+- Per-check timeouts did not return until the hung call did.
+- `Get-ADArchitectureAssessment` collected DNS over WinRM and raised a false finding when it failed.
+- `Get-AccountLockoutReport` could report no lockouts when the query failed.
+- `Get-DCDecommissionReadiness` read only the newest 1000 logon events across all types, so ordinary logons crowded out the rest and the counts covered far less than the scan window. It now reads up to 1000 per type and shows the date each count starts from.
+
 ### [1.7.0] – 2026-12-19
 
 #### Added

@@ -103,7 +103,7 @@ function Get-ADArchitectureAssessment {
 
         [string]$DomainController,
 
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Get-ADArchitectureAssessment',
+        [string]$OutputFolder = 'C:\Temp\Reports\Get-ADArchitectureAssessment',
 
         [ValidateRange(1, 3650)]
         [int]$StaleUserDays = 90,
@@ -128,6 +128,8 @@ function Get-ADArchitectureAssessment {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADArchitectureAssessment' -BoundParameters $PSBoundParameters
+    try {
     $ErrorActionPreference = 'Stop'
     $script:ScriptVersion = '1.7'
     $script:Findings = New-Object System.Collections.ArrayList
@@ -168,6 +170,7 @@ function Get-ADArchitectureAssessment {
         )
 
         Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message)
+        Write-ADOKLog -Message $Message
     }
 
     function Add-Finding {
@@ -214,7 +217,7 @@ function Get-ADArchitectureAssessment {
             Warning = $Message
         })
 
-        Write-Warning ("{0}: {1}" -f $Area, $Message)
+        Write-ADOKWarning ("{0}: {1}" -f $Area, $Message)
     }
 
     function ConvertTo-HtmlText {
@@ -1570,8 +1573,11 @@ function Get-ADArchitectureAssessment {
         }
 
         foreach ($dnsServer in $dnsDcCandidates) {
+            $dnsSession = $null
             try {
-                $zones = @(Get-DnsServerZone -ComputerName $dnsServer -ErrorAction Stop)
+                # -ComputerName would use WinRM; an explicit DCOM session does not.
+                $dnsSession = New-ADOKDcomCimSession -ComputerName $dnsServer
+                $zones = @(Get-DnsServerZone -CimSession $dnsSession -ErrorAction Stop)
                 $dnsArchitectureSummary.QueriedDnsServers++
 
                 foreach ($zone in $zones) {
@@ -1604,7 +1610,7 @@ function Get-ADArchitectureAssessment {
                 }
 
                 try {
-                    $forwarder = Get-DnsServerForwarder -ComputerName $dnsServer -ErrorAction Stop
+                    $forwarder = Get-DnsServerForwarder -CimSession $dnsSession -ErrorAction Stop
                     foreach ($ipAddress in @($forwarder.IPAddress)) {
                         $null = $dnsForwarderRows.Add([pscustomobject]@{
                             DnsServer = $dnsServer
@@ -1621,6 +1627,9 @@ function Get-ADArchitectureAssessment {
             catch {
                 Add-CollectionWarning -Area 'DNS' -Message "Could not collect DNS zones from $dnsServer. $($_.Exception.Message)"
             }
+            finally {
+                if ($dnsSession) { Remove-CimSession -CimSession $dnsSession }
+            }
         }
 
         $dnsArchitectureSummary.TotalZones = (Get-ObjectCount $dnsZoneRows)
@@ -1631,7 +1640,7 @@ function Get-ADArchitectureAssessment {
         $dnsArchitectureSummary.NonSecureDynamicZones = @($dnsZoneRows | Where-Object { $_.DynamicUpdate -eq 'NonsecureAndSecure' }).Count
         $dnsArchitectureSummary.ForwarderCount = (Get-ObjectCount $dnsForwarderRows)
 
-        if (-not $dnsArchitectureSummary.DomainDnsZoneFound) {
+        if ($dnsArchitectureSummary.QueriedDnsServers -gt 0 -and -not $dnsArchitectureSummary.DomainDnsZoneFound) {
             Add-Finding -Severity 'High' -Area 'DNS' -ObjectName $domain.DNSRoot -Finding 'The domain DNS zone was not found as an AD-integrated zone on queried DNS servers.' -Evidence "Queried DNS servers: $($dnsDcCandidates -join ', ')." -Recommendation 'Validate DNS role placement and confirm the AD domain zone is hosted, AD-integrated, and replicated to the expected DNS servers.'
         }
     }
@@ -1991,6 +2000,7 @@ $css
     $html | Set-Content -LiteralPath $htmlPath -Encoding UTF8
 
     Write-Host ''
+    Write-ADOKLog -Message "Assessment completed. HTML report: $htmlPath"
     Write-Host 'AD architecture assessment completed.'
     Write-Host ("Output folder : {0}" -f $runFolder)
     Write-Host ("HTML report   : {0}" -f $htmlPath)
@@ -1999,4 +2009,7 @@ $css
     Write-Host ''
     Write-Host 'Finding summary:'
     $findingSeveritySummary | Format-Table -AutoSize
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

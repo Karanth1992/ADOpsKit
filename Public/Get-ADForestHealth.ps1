@@ -64,12 +64,14 @@ function Get-ADForestHealth {
 
     [CmdletBinding()]
     param(
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Get-ADForestHealth'
+        [string]$OutputFolder = 'C:\Temp\Reports\Get-ADForestHealth'
     )
 
     # ============ CONFIGURATION ============
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADForestHealth' -BoundParameters $PSBoundParameters
+    try {
     $now              = Get-Date
     $reportTime       = $now
     $allDomains       = (Get-ADForest).Domains
@@ -156,12 +158,17 @@ function Get-ADForestHealth {
             $testName     = $null
             $testStatus   = $null
 
+            $testText = ''
             foreach ($line in $dcdiagOutput) {
+                $testText = "$testText $line" -replace '\s+', ' '
                 if ($line -match 'Starting test:') {
+                    $testText = ''
                     $testName = ($line -replace '.*Starting test:').Trim()
                 }
                 if ($line -match 'passed test|failed test') {
                     $testStatus = if ($line -match 'passed test') { 'Passed' } else { 'Failed' }
+                    # dcdiag says "failed" when it was not allowed to run the check at all.
+                    if ($testStatus -eq 'Failed' -and $testText -match 'event log .+? could not\s+be\s+queried|User credentials does not have permission|DsReplicaGetInfo\(.*?\) failed, error 0x2105|Could not open Service Control Manager .*error 0x5\b') { $testStatus = 'Unknown' }
                 }
                 if ($testName -and $testStatus) {
                     if ($results.PSObject.Properties.Name -contains $testName) {
@@ -248,9 +255,13 @@ function Get-ADForestHealth {
         Write-Host "Collecting health data from domain '$domain'..."
         try {
             $perDomainResults[$domain] = & $domainHealthScriptBlock -DomainName $domain
+            foreach ($row in @($perDomainResults[$domain] | Where-Object { $_ })) {
+                $checks = foreach ($property in $row.PSObject.Properties) { "$($property.Name)=$($property.Value)" }
+                Write-ADOKLog -Message ($checks -join '; ')
+            }
         }
         catch {
-            Write-Warning "Failed to collect health data for domain '$domain': $($_.Exception.Message)"
+            Write-ADOKWarning "Failed to collect health data for domain '$domain': $($_.Exception.Message)"
             $perDomainResults[$domain] = @()
             $failedDomains.Add($domain)
         }
@@ -264,9 +275,13 @@ function Get-ADForestHealth {
             [string]$Width = '70px'
         )
         $style = "height:25px;width:$Width;border:1px solid #000;padding:6px;text-align:center;"
+        if ([string]::IsNullOrWhiteSpace([string]$Value)) {
+            return "<td style='${style}background-color:#D0D7DE;color:#000;'>Unknown</td>"
+        }
         $color = switch ($Value) {
             { $_ -in 'Success','Passed','Pass' } { 'background-color:#6BBF59;color:#000;' }
             'Warn'                               { 'background-color:#FFD966;color:#000;' }
+            'Unknown'                            { 'background-color:#D0D7DE;color:#000;' }
             { $_ -in 'Fail','Failed' }           { 'background-color:#D9534F;color:#fff;' }
             default                              { '' }
         }
@@ -274,12 +289,18 @@ function Get-ADForestHealth {
     }
 
     function New-MetricCell {
-        param($Value, [double]$WarnThreshold, [double]$DangerThreshold, [string]$Width = '70px')
+        param($Value, [double]$WarnThreshold, [double]$DangerThreshold, [string]$Width = '70px', [switch]$LowerIsWorse)
         $style = "height:25px;width:$Width;border:1px solid #000;padding:6px;text-align:center;"
+        if ([string]::IsNullOrWhiteSpace([string]$Value)) {
+            return "<td style='${style}background-color:#D0D7DE;color:#000;'>Unknown</td>"
+        }
         if ($Value -is [double] -or $Value -is [int]) {
-            $color = if     ($Value -le $WarnThreshold)   { 'background-color:#6BBF59;color:#000;' }
-                     elseif ($Value -le $DangerThreshold)  { 'background-color:#FFD966;color:#000;' }
-                     else                                  { 'background-color:#D9534F;color:#fff;' }
+            # Free space is bad when low; CPU, memory and uptime are bad when high.
+            $isOk   = if ($LowerIsWorse) { $Value -gt $WarnThreshold }   else { $Value -le $WarnThreshold }
+            $isWarn = if ($LowerIsWorse) { $Value -gt $DangerThreshold } else { $Value -le $DangerThreshold }
+            $color = if     ($isOk)   { 'background-color:#6BBF59;color:#000;' }
+                     elseif ($isWarn) { 'background-color:#FFD966;color:#000;' }
+                     else             { 'background-color:#D9534F;color:#fff;' }
             return "<td style='$style$color'>$Value</td>"
         }
         return "<td style='${style}background-color:#D9534F;color:#fff;'>$(ConvertTo-ADOKXmlEscaped ([string]$Value))</td>"
@@ -365,7 +386,7 @@ function Get-ADForestHealth {
             $row += New-StatusCell $dc.'DCDIAG: FSMO'
             $row += New-StatusCell $dc.'DCDIAG: NetLogons'
             $row += New-StatusCell $dc.'Replication'
-            $row += New-MetricCell $dc.'OS Free Space (GB)' -WarnThreshold 40  -DangerThreshold 20
+            $row += New-MetricCell $dc.'OS Free Space (GB)' -WarnThreshold 40  -DangerThreshold 20 -LowerIsWorse
             $row += New-MetricCell $dc.'CPU Usage (%)'      -WarnThreshold 75  -DangerThreshold 90
             $row += New-MetricCell $dc.'Memory Usage (%)'   -WarnThreshold 75  -DangerThreshold 90
             $row += New-MetricCell $dc.'Uptime (days)'      -WarnThreshold 30  -DangerThreshold 45
@@ -382,10 +403,14 @@ function Get-ADForestHealth {
 
     if (-not (Test-Path -LiteralPath $OutputFolder)) { New-Item -Path $OutputFolder -ItemType Directory -Force | Out-Null }
     $htmlBody | Out-File -LiteralPath $outFile -Encoding UTF8
+    Write-ADOKLog -Message "Report written to: $outFile"
     Write-Host "Report written to: $outFile" -ForegroundColor Green
 
     # ========== EMAIL (uncomment to enable) ==========
     # Send-MailMessage @smtpSettings -Body $htmlBody -BodyAsHtml `
     #     -Encoding ([System.Text.Encoding]::UTF8) -ErrorAction Stop
     # Write-Host "Email sent successfully." -ForegroundColor Green
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

@@ -24,7 +24,7 @@ function Get-ADUpdateComplianceReport {
 
     Every host is isolated in its own try/catch so offline or inaccessible
     machines never abort the rest of the report. Writes a polished, self-contained
-    HTML report and CSV export to C:\ADOpsKit\Reports\Get-ADUpdateComplianceReport\
+    HTML report and CSV export to C:\Temp\Reports\Get-ADUpdateComplianceReport\
     by default. When -SmtpServer, -From, and -To are supplied, emails the HTML
     report inline with the CSV attached (gated by ShouldProcess / -WhatIf).
 
@@ -46,7 +46,7 @@ function Get-ADUpdateComplianceReport {
 
 .PARAMETER OutputFolder
     Folder where the HTML and CSV compliance reports are written.
-    Defaults to C:\ADOpsKit\Reports\Get-ADUpdateComplianceReport.
+    Defaults to C:\Temp\Reports\Get-ADUpdateComplianceReport.
 
 .PARAMETER Credential
     Optional credential for DCOM CIM sessions to remote computers.
@@ -115,7 +115,7 @@ function Get-ADUpdateComplianceReport {
         [ValidateRange(1, 60)]
         [int]$TimeoutSeconds = 3,
 
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Get-ADUpdateComplianceReport',
+        [string]$OutputFolder = 'C:\Temp\Reports\Get-ADUpdateComplianceReport',
 
         [System.Management.Automation.PSCredential]$Credential,
 
@@ -136,6 +136,8 @@ function Get-ADUpdateComplianceReport {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADUpdateComplianceReport' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # ============ CONFIGURATION & INPUT PROMPTING ============
 
@@ -203,6 +205,7 @@ function Get-ADUpdateComplianceReport {
         Sort-Object Name)
 
     if ($computers.Count -eq 0) {
+        Write-ADOKLog -Level ERROR -Message "No computers were found in OU '$SearchBase'. Compliance report was not generated."
         Write-Error "No computers were found in OU '$SearchBase'. Compliance report was not generated."
         return
     }
@@ -306,7 +309,7 @@ function Get-ADUpdateComplianceReport {
             }
             catch {
                 $record.PendingReboot = 'Unknown'
-                Write-Verbose "Pending reboot check failed on $targetName : $($_.Exception.Message)"
+                Write-ADOKWarning "Pending reboot check failed on $targetName : $($_.Exception.Message)"
             }
 
             if ($null -ne $sccmStateCode -and $sccmStateCode -in 8, 9, 10) {
@@ -323,6 +326,10 @@ function Get-ADUpdateComplianceReport {
             elseif ($isInstalled -and $pendingReboot) {
                 $record.Status = 'InstalledPendingReboot'
                 $record.Notes  = "$kbNormal is installed; restart required to finish activation."
+            }
+            elseif ($isInstalled -and $record.PendingReboot -eq 'Unknown') {
+                $record.Status = 'Installed'
+                $record.Notes  = "$kbNormal is installed. Whether a reboot is pending could not be checked."
             }
             elseif ($isInstalled) {
                 $record.Status = 'Installed'
@@ -551,7 +558,7 @@ function Get-ADUpdateComplianceReport {
                 Write-ADOKOk "Email report sent to: $($cleanTo -join ', ')"
             }
             catch {
-                Write-Warning "Failed to send update compliance email: $($_.Exception.Message). Local reports were still saved to '$OutputFolder'."
+                Write-ADOKWarning "Failed to send update compliance email: $($_.Exception.Message). Local reports were still saved to '$OutputFolder'."
             }
         }
     }
@@ -560,4 +567,7 @@ function Get-ADUpdateComplianceReport {
     }
 
     return $sortedResults
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }
