@@ -16,7 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Not yet run against a live domain, and not run on PowerShell 7.
 
 #### Added
-- Operational log for every function (`C:\ADOpsKit\Logs`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
+- Operational log for every function (`C:\Temp\Report`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
 - `Tools\Install-ADOpsKitToServer.ps1` copies the module to a management server over SMB and verifies it.
 
 #### Changed

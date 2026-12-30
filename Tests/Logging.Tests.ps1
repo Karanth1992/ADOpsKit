@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\ADOpsKit\Logs.
+    # Keep test runs out of the real C:\Temp\Report.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
     if (-not (Get-Command Get-ADDomainController -ErrorAction SilentlyContinue)) {
         function global:Get-ADDomainController { param([string]$Filter) }
@@ -86,5 +86,16 @@ Describe 'Operational logging' {
         $text = Get-Content -Path (Join-Path $env:ADOPSKIT_LOG_PATH 'Test-DCPortHealth_*.log') -Raw
         $text | Should -Match '\[ERROR\].*simulated discovery failure'
         $text | Should -Match 'END \(with errors\)'
+    }
+}
+
+Describe 'Default log folder' {
+    It 'is C:\Temp\Report unless ADOPSKIT_LOG_PATH is set' {
+        $saved = $env:ADOPSKIT_LOG_PATH
+        try {
+            $env:ADOPSKIT_LOG_PATH = $null
+            InModuleScope ADOpsKit { Get-ADOKLogFolder } | Should -Be 'C:\Temp\Report'
+        }
+        finally { $env:ADOPSKIT_LOG_PATH = $saved }
     }
 }

@@ -639,7 +639,7 @@ function Test-ADOKPendingReboot {
 
 # ---------------------------------------------------------------------------
 # Operational logging (all public functions)
-# Log folder : $env:ADOPSKIT_LOG_PATH, default C:\ADOpsKit\Logs
+# Log folder : $env:ADOPSKIT_LOG_PATH, default C:\Temp\Report
 # Retention  : $env:ADOPSKIT_LOG_RETENTION_DAYS, default 30 (0 keeps all)
 # Files      : <FunctionName>_yyyyMMdd.log
 # Writes go through .NET file APIs, so -WhatIf does not suppress them; entries
@@ -658,7 +658,7 @@ function Get-ADOKLogFolder {
     #>
     Set-StrictMode -Version Latest
     if ($env:ADOPSKIT_LOG_PATH) { return $env:ADOPSKIT_LOG_PATH }
-    'C:\ADOpsKit\Logs'
+    'C:\Temp\Report'
 }
 
 function Start-ADOKLog {
