@@ -49,7 +49,7 @@ Guidance for AI coding agents and contributors building or modifying PowerShell 
    - Under `-WhatIf`, perform **no** live AD authentication, remote changes, or misleading "completed/created" messages.
 8. **Fail honestly.** Never report "All OK", "Passed", or "All ports open" when a discovery call returned empty, a check failed to run, or an export threw. Emit `UNKNOWN`, `Failed`, a structured error record, or `Write-Error` and return.
 9. **Atomic state files.** For recurring monitors/heartbeats that persist JSON state, write to a temp file and swap into place with `Move-Item -LiteralPath $tmp -Destination $dest -Force`, and self-heal on a corrupted JSON file.
-10. **Idempotent, safe-to-rerun, readable at 3am.** Re-running a script should never corrupt state or produce duplicate/ambiguous output. Default report paths live under `C:\ADOpsKit\Reports\<FunctionName>\` and accept an override parameter (`-OutputFolder`, `-OutputPath`, or `-ExportPath`).
+10. **Idempotent, safe-to-rerun, readable at 3am.** Re-running a script should never corrupt state or produce duplicate/ambiguous output. Default report paths live under `C:\Temp\Reports\<FunctionName>\` and accept an override parameter (`-OutputFolder`, `-OutputPath`, or `-ExportPath`).
 
 ## 3. Security & AD Hardening Standards
 

@@ -66,7 +66,7 @@ function Test-DCPortHealth {
     [CmdletBinding()]
     param (
         [int]$TimeoutSeconds = 3,
-        [string]$ExportPath  = "C:\ADOpsKit\Reports\Test-DCPortHealth\$(Get-Date -Format 'yyyy-MM-dd')_DCPortHealth.csv"
+        [string]$ExportPath  = "C:\Temp\Reports\Test-DCPortHealth\$(Get-Date -Format 'yyyy-MM-dd')_DCPortHealth.csv"
     )
 
     Set-StrictMode -Version Latest

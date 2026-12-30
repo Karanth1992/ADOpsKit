@@ -73,7 +73,7 @@ function Test-ADDCDiagHealth {
 .PARAMETER AlertLogPath
     CSV file that every sent alert is appended to, for a durable history
     independent of the mailbox. Defaults to
-    C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv
+    C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv
 
 .PARAMETER SmtpServer
     SMTP relay to send alert email through. If omitted, alerts are only
@@ -148,7 +148,7 @@ function Test-ADDCDiagHealth {
 
         [string]$StateFilePath = 'C:\ADOpsKit\State\Test-ADDCDiagHealth.state.json',
 
-        [string]$AlertLogPath = 'C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv',
+        [string]$AlertLogPath = 'C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv',
 
         [string]$SmtpServer,
 

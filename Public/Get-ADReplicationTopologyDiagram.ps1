@@ -27,7 +27,7 @@ function Get-ADReplicationTopologyDiagram {
 
 .PARAMETER OutputPath
     Full path for the HTML report file.
-    Defaults to C:\ADOpsKit\Reports\Get-ADReplicationTopologyDiagram\<date>_ADReplicationTopology.html
+    Defaults to C:\Temp\Reports\Get-ADReplicationTopologyDiagram\<date>_ADReplicationTopology.html
 
 .PARAMETER IncludeAllDomains
     When specified the function queries every domain in the forest via its
@@ -52,7 +52,7 @@ function Get-ADReplicationTopologyDiagram {
     [CmdletBinding()]
     param(
         [string]$DomainController,
-        [string]$OutputPath = "C:\ADOpsKit\Reports\Get-ADReplicationTopologyDiagram\$(Get-Date -Format 'yyyy-MM-dd')_ADReplicationTopology.html",
+        [string]$OutputPath = "C:\Temp\Reports\Get-ADReplicationTopologyDiagram\$(Get-Date -Format 'yyyy-MM-dd')_ADReplicationTopology.html",
         [switch]$IncludeAllDomains
     )
 

@@ -47,8 +47,8 @@ function Get-AccountLockoutReport {
 
     [CmdletBinding()]
     param (
-        [string]$TempPath            = 'C:\ADOpsKit\Reports\Get-AccountLockoutReport',
-        [string]$SharedPath          = 'C:\ADOpsKit\Reports\Get-AccountLockoutReport',
+        [string]$TempPath            = 'C:\Temp\Reports\Get-AccountLockoutReport',
+        [string]$SharedPath          = 'C:\Temp\Reports\Get-AccountLockoutReport',
         [long]$LookbackMilliseconds  = 4233600000
     )
 

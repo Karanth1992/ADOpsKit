@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
 }
 
@@ -15,10 +15,10 @@ Describe "Get-ADUpdateComplianceReport" {
             $cmd.Parameters.ContainsKey('WhatIf') | Should -BeTrue
         }
 
-        It "Should default OutputFolder to C:\ADOpsKit\Reports\Get-ADUpdateComplianceReport" {
+        It "Should default OutputFolder to C:\Temp\Reports\Get-ADUpdateComplianceReport" {
             $ast   = (Get-Command Get-ADUpdateComplianceReport).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputFolder' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-ADUpdateComplianceReport'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-ADUpdateComplianceReport'
         }
 
         It "Should reject an invalid KBId format" {

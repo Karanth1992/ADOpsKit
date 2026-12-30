@@ -81,7 +81,7 @@ function Invoke-ADRealtimeHeartbeat {
         - `ADRealtimeHeartbeat-State.json`
 
         Default output folder:
-        - `C:\ADOpsKit\Reports\Invoke-ADRealtimeHeartbeat`
+        - `C:\Temp\Reports\Invoke-ADRealtimeHeartbeat`
 
         HTML/email styling standard:
         - Dark navy banner comparable to `#27425D`
@@ -122,7 +122,7 @@ function Invoke-ADRealtimeHeartbeat {
 
     .PARAMETER OutputFolder
         Folder where HTML, JSON, history, and alert state files are written.
-        Defaults to `C:\ADOpsKit\Reports\Invoke-ADRealtimeHeartbeat`.
+        Defaults to `C:\Temp\Reports\Invoke-ADRealtimeHeartbeat`.
 
     .PARAMETER ReportRetentionDays
         Deletes dated HTML and JSON history files older than this many days from
@@ -325,7 +325,7 @@ function Invoke-ADRealtimeHeartbeat {
         [string]$ScopeValue,
 
         [ValidateNotNullOrEmpty()]
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Invoke-ADRealtimeHeartbeat',
+        [string]$OutputFolder = 'C:\Temp\Reports\Invoke-ADRealtimeHeartbeat',
 
         [ValidateRange(1, 3650)]
         [int]$ReportRetentionDays = 30,

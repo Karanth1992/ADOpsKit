@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
 }
 
@@ -15,10 +15,10 @@ Describe "Get-InsecureLDAPBinds" {
             $param.DefaultValue.ToString() | Should -Be '24'
         }
 
-        It "Should default OutputPath to C:\ADOpsKit\Reports\Get-InsecureLDAPBinds" {
+        It "Should default OutputPath to C:\Temp\Reports\Get-InsecureLDAPBinds" {
             $ast   = (Get-Command Get-InsecureLDAPBinds).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputPath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-InsecureLDAPBinds'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-InsecureLDAPBinds'
         }
     }
 
@@ -64,7 +64,7 @@ Describe "Get-InsecureLDAPBinds" {
     Context "Output directory auto-creation" -Tag 'Integration' {
 
         It "Should create OutputPath directory if it does not exist" {
-            $testPath = "C:\ADOpsKit\Reports\Get-InsecureLDAPBinds-Test-$(Get-Random)"
+            $testPath = "C:\Temp\Reports\Get-InsecureLDAPBinds-Test-$(Get-Random)"
             try {
                 Get-InsecureLDAPBinds -OutputPath $testPath -Hours 1
                 $testPath | Should -Exist

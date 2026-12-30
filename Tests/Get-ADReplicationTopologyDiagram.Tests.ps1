@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
 }
 
@@ -9,10 +9,10 @@ Describe "Get-ADReplicationTopologyDiagram" {
 
     Context "Parameter defaults" {
 
-        It "Should default OutputPath to C:\ADOpsKit\Reports\Get-ADReplicationTopologyDiagram\" {
+        It "Should default OutputPath to C:\Temp\Reports\Get-ADReplicationTopologyDiagram\" {
             $ast   = (Get-Command Get-ADReplicationTopologyDiagram).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputPath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-ADReplicationTopologyDiagram'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-ADReplicationTopologyDiagram'
         }
 
         It "Default OutputPath filename should include a date format expression" {
@@ -25,7 +25,7 @@ Describe "Get-ADReplicationTopologyDiagram" {
     Context "Integration - requires domain connectivity" -Tag 'Integration' {
 
         BeforeAll {
-            $script:outPath = "C:\ADOpsKit\Reports\Get-ADReplicationTopologyDiagram\$(Get-Date -Format 'yyyy-MM-dd')_ADReplicationTopology.html"
+            $script:outPath = "C:\Temp\Reports\Get-ADReplicationTopologyDiagram\$(Get-Date -Format 'yyyy-MM-dd')_ADReplicationTopology.html"
             Get-ADReplicationTopologyDiagram -OutputPath $script:outPath
         }
 

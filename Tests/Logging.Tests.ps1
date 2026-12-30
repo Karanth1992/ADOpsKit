@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
     if (-not (Get-Command Get-ADDomainController -ErrorAction SilentlyContinue)) {
         function global:Get-ADDomainController { param([string]$Filter) }
@@ -90,11 +90,11 @@ Describe 'Operational logging' {
 }
 
 Describe 'Default log folder' {
-    It 'is C:\Temp\Report unless ADOPSKIT_LOG_PATH is set' {
+    It 'is C:\Temp\Reports unless ADOPSKIT_LOG_PATH is set' {
         $saved = $env:ADOPSKIT_LOG_PATH
         try {
             $env:ADOPSKIT_LOG_PATH = $null
-            InModuleScope ADOpsKit { Get-ADOKLogFolder } | Should -Be 'C:\Temp\Report'
+            InModuleScope ADOpsKit { Get-ADOKLogFolder } | Should -Be 'C:\Temp\Reports'
         }
         finally { $env:ADOPSKIT_LOG_PATH = $saved }
     }

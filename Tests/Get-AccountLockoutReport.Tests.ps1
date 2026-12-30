@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
 }
 
@@ -9,16 +9,16 @@ Describe "Get-AccountLockoutReport" {
 
     Context "Parameter defaults" {
 
-        It "Should default TempPath to C:\ADOpsKit\Reports\Get-AccountLockoutReport" {
+        It "Should default TempPath to C:\Temp\Reports\Get-AccountLockoutReport" {
             $ast   = (Get-Command Get-AccountLockoutReport).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'TempPath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-AccountLockoutReport'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-AccountLockoutReport'
         }
 
-        It "Should default SharedPath to C:\ADOpsKit\Reports\Get-AccountLockoutReport" {
+        It "Should default SharedPath to C:\Temp\Reports\Get-AccountLockoutReport" {
             $ast   = (Get-Command Get-AccountLockoutReport).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'SharedPath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-AccountLockoutReport'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-AccountLockoutReport'
         }
 
         It "Should default LookbackMilliseconds to 4233600000 (7 weeks)" {

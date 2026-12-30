@@ -24,7 +24,7 @@
         How many days of event log history to scan. Default: 7.
 
     .PARAMETER OutputPath
-        Folder to write the HTML report. Default: C:\ADOpsKit\Reports\Get-DCDecommissionReadiness.
+        Folder to write the HTML report. Default: C:\Temp\Reports\Get-DCDecommissionReadiness.
 
     .PARAMETER Credential
         Alternate credentials if running from a non-domain-joined machine.
@@ -61,7 +61,7 @@
 
         [int]$DaysBack = 7,
 
-        [string]$OutputPath = "C:\ADOpsKit\Reports\Get-DCDecommissionReadiness",
+        [string]$OutputPath = "C:\Temp\Reports\Get-DCDecommissionReadiness",
 
         [System.Management.Automation.PSCredential]$Credential
     )

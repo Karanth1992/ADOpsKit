@@ -19,7 +19,7 @@ function Get-InsecureLDAPBinds {
 
 .PARAMETER OutputPath
     Folder where the CSV output file is written.
-    Defaults to C:\ADOpsKit\Reports\Get-InsecureLDAPBinds
+    Defaults to C:\Temp\Reports\Get-InsecureLDAPBinds
 
 .EXAMPLE
     Get-InsecureLDAPBinds
@@ -53,7 +53,7 @@ function Get-InsecureLDAPBinds {
         [Parameter(Mandatory = $false, Position = 0)]
         [Int]$Hours = 24,
 
-        [string]$OutputPath = 'C:\ADOpsKit\Reports\Get-InsecureLDAPBinds'
+        [string]$OutputPath = 'C:\Temp\Reports\Get-InsecureLDAPBinds'
     )
 
     Set-StrictMode -Version Latest

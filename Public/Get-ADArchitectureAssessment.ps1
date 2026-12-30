@@ -103,7 +103,7 @@ function Get-ADArchitectureAssessment {
 
         [string]$DomainController,
 
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Get-ADArchitectureAssessment',
+        [string]$OutputFolder = 'C:\Temp\Reports\Get-ADArchitectureAssessment',
 
         [ValidateRange(1, 3650)]
         [int]$StaleUserDays = 90,

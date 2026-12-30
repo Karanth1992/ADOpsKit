@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
 }
 
@@ -9,10 +9,10 @@ Describe "Get-ADForestHealth" {
 
     Context "Parameter defaults" {
 
-        It "Should default OutputFolder to C:\ADOpsKit\Reports\Get-ADForestHealth" {
+        It "Should default OutputFolder to C:\Temp\Reports\Get-ADForestHealth" {
             $ast   = (Get-Command Get-ADForestHealth).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputFolder' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-ADForestHealth'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-ADForestHealth'
         }
     }
 
@@ -20,13 +20,13 @@ Describe "Get-ADForestHealth" {
 
         BeforeAll {
             Get-ADForestHealth
-            $reportFolder = 'C:\ADOpsKit\Reports\Get-ADForestHealth'
+            $reportFolder = 'C:\Temp\Reports\Get-ADForestHealth'
             $script:reportFile = Get-ChildItem $reportFolder -Filter "*.html" |
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
         }
 
         It "Should create the output folder" {
-            'C:\ADOpsKit\Reports\Get-ADForestHealth' | Should -Exist
+            'C:\Temp\Reports\Get-ADForestHealth' | Should -Exist
         }
 
         It "Should write an HTML report file" {

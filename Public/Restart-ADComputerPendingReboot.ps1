@@ -64,7 +64,7 @@ function Restart-ADComputerPendingReboot {
 
 .PARAMETER OutputFolder
     Folder where the CSV restart log is written.
-    Defaults to C:\ADOpsKit\Reports\Restart-ADComputerPendingReboot.
+    Defaults to C:\Temp\Reports\Restart-ADComputerPendingReboot.
 
 .PARAMETER Credential
     Optional credential for DCOM CIM sessions to remote computers.
@@ -125,7 +125,7 @@ function Restart-ADComputerPendingReboot {
 
         [switch]$ContinueOnFailure,
 
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Restart-ADComputerPendingReboot',
+        [string]$OutputFolder = 'C:\Temp\Reports\Restart-ADComputerPendingReboot',
 
         [System.Management.Automation.PSCredential]$Credential
     )

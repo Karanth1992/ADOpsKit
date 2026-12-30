@@ -71,7 +71,7 @@ function Get-EntraConnectSyncStatus {
     param (
         [ValidateNotNullOrEmpty()]
         [string]$ComputerName = $env:COMPUTERNAME,
-        [string]$ExportPath   = "C:\ADOpsKit\Reports\Get-EntraConnectSyncStatus\$(Get-Date -Format 'yyyy-MM-dd')_EntraConnectStatus.csv"
+        [string]$ExportPath   = "C:\Temp\Reports\Get-EntraConnectSyncStatus\$(Get-Date -Format 'yyyy-MM-dd')_EntraConnectStatus.csv"
     )
 
     Set-StrictMode -Version Latest

@@ -64,7 +64,7 @@ function Get-ADForestHealth {
 
     [CmdletBinding()]
     param(
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Get-ADForestHealth'
+        [string]$OutputFolder = 'C:\Temp\Reports\Get-ADForestHealth'
     )
 
     # ============ CONFIGURATION ============

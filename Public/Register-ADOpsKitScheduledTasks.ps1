@@ -30,6 +30,7 @@ function Register-ADOpsKitScheduledTasks {
         - Runs under the specified service account or gMSA
         - Writes dated reports to OutputBasePath\<FunctionName>\yyyy-MM-dd_<report>
         - Logs transcript to OutputBasePath\Logs\<FunctionName>.log
+        - Writes the task scripts to C:\ADOpsKit\TaskScripts
           (rotated to .log.old when it exceeds 10 MB)
         - Optionally emails the report as an attachment via SMTP after each run
         - Deletes its own reports older than RetentionDays after each run
@@ -53,7 +54,7 @@ function Register-ADOpsKitScheduledTasks {
 
 .PARAMETER OutputBasePath
     Root folder for all reports, logs, task scripts, and the saved config.
-    Defaults to C:\ADOpsKit\Reports
+    Defaults to C:\Temp\Reports
 
 .PARAMETER ConfigPath
     Path to a previously saved ADOpsKitTasks.config.json. Replays the saved
@@ -72,7 +73,7 @@ function Register-ADOpsKitScheduledTasks {
     Register-ADOpsKitScheduledTasks -OutputBasePath 'D:\Reports\ADOpsKit' -RetentionDays 30
 
 .EXAMPLE
-    Register-ADOpsKitScheduledTasks -ConfigPath 'C:\ADOpsKit\Reports\ADOpsKitTasks.config.json'
+    Register-ADOpsKitScheduledTasks -ConfigPath 'C:\Temp\Reports\ADOpsKitTasks.config.json'
 
 .EXAMPLE
     Register-ADOpsKitScheduledTasks -WhatIf
@@ -86,7 +87,7 @@ function Register-ADOpsKitScheduledTasks {
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        [string]$OutputBasePath = 'C:\ADOpsKit\Reports',
+        [string]$OutputBasePath = 'C:\Temp\Reports',
 
         [ValidateNotNullOrEmpty()]
         [string]$ConfigPath,
@@ -331,6 +332,7 @@ namespace ADOpsKitInternal {
             [string]$Password,
             [switch]$IsGmsa,
             [string]$BasePath,
+            [string]$ScriptsPath = 'C:\ADOpsKit\TaskScripts',
             [int]$RetentionDays,
             [hashtable]$EmailConfig
         )
@@ -421,7 +423,7 @@ $credLine
         }
 
         # Write script to a .ps1 file - avoids all escaping issues with -Command
-        $scriptDir  = Join-Path $BasePath 'Scripts'
+        $scriptDir  = $ScriptsPath
         if (-not (Test-Path -LiteralPath $scriptDir)) { New-Item -ItemType Directory -Path $scriptDir -Force | Out-Null }
         $scriptFile = Join-Path $scriptDir "$TaskName.ps1"
 
@@ -838,7 +840,7 @@ exit `$exitCode
 
     # --- Lock down the Scripts folder (defense in depth; task scripts hold at
     #     most a machine-scoped DPAPI-encrypted SMTP password, no plaintext) ---
-    $scriptDir = Join-Path $OutputBasePath 'Scripts'
+    $scriptDir = 'C:\ADOpsKit\TaskScripts'
     if (-not (Test-Path -LiteralPath $scriptDir)) {
         if ($PSCmdlet.ShouldProcess($scriptDir, 'Create Scripts folder')) {
             New-Item -ItemType Directory -Path $scriptDir -Force | Out-Null

@@ -30,7 +30,7 @@ function Install-ADComputerUpdate {
 
     All actions per computer are isolated in try/catch so one offline or failed
     host does not stop remediation for the rest of the OU. Writes a timestamped
-    CSV log under C:\ADOpsKit\Reports\Install-ADComputerUpdate\ by default and
+    CSV log under C:\Temp\Reports\Install-ADComputerUpdate\ by default and
     returns structured result objects.
 
 .PARAMETER SearchBase
@@ -58,7 +58,7 @@ function Install-ADComputerUpdate {
 
 .PARAMETER OutputFolder
     Folder where the CSV remediation log is written.
-    Defaults to C:\ADOpsKit\Reports\Install-ADComputerUpdate.
+    Defaults to C:\Temp\Reports\Install-ADComputerUpdate.
 
 .PARAMETER Credential
     Optional credential for DCOM CIM sessions to remote computers.
@@ -108,7 +108,7 @@ function Install-ADComputerUpdate {
         [ValidateRange(1, 60)]
         [int]$TimeoutSeconds = 3,
 
-        [string]$OutputFolder = 'C:\ADOpsKit\Reports\Install-ADComputerUpdate',
+        [string]$OutputFolder = 'C:\Temp\Reports\Install-ADComputerUpdate',
 
         [System.Management.Automation.PSCredential]$Credential
     )

@@ -80,7 +80,7 @@ function Register-ADDCDiagHealthMonitor {
 
 .PARAMETER AlertLogPath
     Passed through to Test-ADDCDiagHealth. Default:
-    C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv
+    C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv
 
 .PARAMETER SmtpServer
     SMTP relay for alert email. Required.
@@ -154,7 +154,7 @@ function Register-ADDCDiagHealthMonitor {
 
         [string]$StateFilePath = 'C:\ADOpsKit\State\Test-ADDCDiagHealth.state.json',
 
-        [string]$AlertLogPath = 'C:\ADOpsKit\Reports\Test-ADDCDiagHealth\AlertLog.csv',
+        [string]$AlertLogPath = 'C:\Temp\Reports\Test-ADDCDiagHealth\AlertLog.csv',
 
         [Parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]

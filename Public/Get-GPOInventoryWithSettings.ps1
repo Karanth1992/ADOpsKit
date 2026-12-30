@@ -79,7 +79,7 @@ function Get-GPOInventoryWithSettings {
 
         [string]$DomainController,
 
-        [string]$OutputPath = "C:\ADOpsKit\Reports\Get-GPOInventoryWithSettings\$(Get-Date -Format 'yyyy-MM-dd')_GPOInventoryWithSettings.html",
+        [string]$OutputPath = "C:\Temp\Reports\Get-GPOInventoryWithSettings\$(Get-Date -Format 'yyyy-MM-dd')_GPOInventoryWithSettings.html",
 
         [string]$SaveGpoReportXmlFolder
     )

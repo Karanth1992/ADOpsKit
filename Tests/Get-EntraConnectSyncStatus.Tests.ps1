@@ -1,7 +1,7 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
 BeforeAll {
-    # Keep test runs out of the real C:\Temp\Report.
+    # Keep test runs out of the real C:\Temp\Reports.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
 }
 
@@ -15,10 +15,10 @@ Describe "Get-EntraConnectSyncStatus" {
             $param.DefaultValue.ToString() | Should -Match 'env:COMPUTERNAME'
         }
 
-        It "Should default ExportPath under C:\ADOpsKit\Reports\Get-EntraConnectSyncStatus" {
+        It "Should default ExportPath under C:\Temp\Reports\Get-EntraConnectSyncStatus" {
             $ast   = (Get-Command Get-EntraConnectSyncStatus).ScriptBlock.Ast
             $param = $ast.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ExportPath' }
-            $param.DefaultValue.ToString() | Should -Match 'C:\\ADOpsKit\\Reports\\Get-EntraConnectSyncStatus'
+            $param.DefaultValue.ToString() | Should -Match 'C:\\Temp\\Reports\\Get-EntraConnectSyncStatus'
         }
     }
 

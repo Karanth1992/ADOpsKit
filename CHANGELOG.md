@@ -16,10 +16,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Not yet run against a live domain, and not run on PowerShell 7.
 
 #### Added
-- Operational log for every function (`C:\Temp\Report`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
+- Operational log for every function (`C:\Temp\Reports`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
 - `Tools\Install-ADOpsKitToServer.ps1` copies the module to a management server over SMB and verifies it.
 
 #### Changed
+- Reports default to `C:\Temp\Reports\<FunctionName>\` (was `C:\ADOpsKit\Reports`). Re-register existing scheduled tasks; their scripts now go to `C:\ADOpsKit\TaskScripts`. State files stay under `C:\ADOpsKit`.
 - An unexpected terminating error now stops a function and is logged.
 - `Test-DCPortHealth` shows UDP ports 137/138 as `NotTested`.
 - `Test-ADDCDiagHealth` alerts on `Unknown` results.
