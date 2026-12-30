@@ -129,6 +129,8 @@ Always check and reuse these before writing new boilerplate:
 
 | Helper | Purpose |
 | --- | --- |
+| `Start-ADOKLog` / `Write-ADOKLog` / `Write-ADOKWarning` / `Stop-ADOKLog` | Operational log. Each public function calls `Start-ADOKLog` and wraps its body in `try/catch/finally` ending in `Stop-ADOKLog`; use `Write-ADOKWarning` instead of `Write-Warning`, and log beside `Write-Error`. Not inside runspaces or generated scripts |
+| `Get-ADOKLdapDiagnosticLevel` | Reads a DC's LDAP Interface Events diagnostic level over DCOM |
 | `Test-ADOKTcpPort` | Async TCP port probe with timeout returning `[bool]` |
 | `Test-ADOKTcpPortDetail` | Async TCP port probe returning `PSCustomObject` (`Open`, `Status`, `ResponseMs`, `Error`) |
 | `ConvertTo-ADOKXmlEscaped` | Escapes `& < > "` for safe HTML/XML/SVG embedding |

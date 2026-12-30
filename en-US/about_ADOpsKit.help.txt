@@ -30,6 +30,12 @@ OUTPUT PATHS
 
     Override the path using the -OutputPath or -OutputFolder parameter on any function.
 
+LOGGING
+    Every function writes <FunctionName>_yyyyMMdd.log to C:\ADOpsKit\Logs with
+    start, warning, error and end entries. Secrets are masked. Environment
+    variables ADOPSKIT_LOG_PATH and ADOPSKIT_LOG_RETENTION_DAYS (default 30,
+    0 keeps all) change the folder and retention.
+
 SCHEDULED TASKS
     Use Register-ADOpsKitScheduledTasks to interactively set up Windows Scheduled
     Tasks for any combination of ADOpsKit functions. Tasks are registered under the

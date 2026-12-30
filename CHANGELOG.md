@@ -11,6 +11,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## ADOpsKit Module
 
+### [Unreleased]
+
+Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Not yet run against a live domain, and not run on PowerShell 7.
+
+#### Added
+- Operational log for every function (`C:\ADOpsKit\Logs`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
+- `Tools\Install-ADOpsKitToServer.ps1` copies the module to a management server over SMB and verifies it.
+
+#### Changed
+- An unexpected terminating error now stops a function and is logged.
+- `Test-DCPortHealth` shows UDP ports 137/138 as `NotTested`.
+- `Test-ADDCDiagHealth` alerts on `Unknown` results.
+- `Install-ADComputerUpdate -AllowReboot` defers the reboot while an install is running.
+- Generated scheduled tasks exit 1 on any function error and email only files written by that run.
+
+#### Fixed
+- `Get-ADForestHealth` showed low free disk space as green, and missing results without a colour.
+- `Test-ADDCDiagHealth` reported `Healthy` when dcdiag returned no tests, and lost an alert if the email failed.
+- `Get-InsecureLDAPBinds` and `Get-DCDecommissionReadiness` reported "nothing found" when the query failed; the latter could also lose its whole report.
+- A failed pending-reboot check was reported as no reboot pending.
+- Per-check timeouts did not return until the hung call did.
+- `Get-ADArchitectureAssessment` collected DNS over WinRM and raised a false finding when it failed.
+- `Get-AccountLockoutReport` could report no lockouts when the query failed.
+
 ### [1.7.0] – 2026-12-19
 
 #### Added
