@@ -229,15 +229,15 @@ function Test-ADDCDiagHealth {
         $currentTest = $null
         $testText    = ''
         foreach ($line in $Lines) {
-            $testText = "$testText $($line.Trim())"
+            $testText = "$testText $line" -replace '\s+', ' '
             if ($line -match 'Starting test:\s*(.+?)\s*$') {
                 $currentTest = $Matches[1].Trim()
                 $testText    = ''
             }
             elseif ($currentTest -and $line -match 'passed test|failed test') {
                 $tests[$currentTest] = if ($line -match 'passed test') { 'Passed' }
-                # dcdiag says "failed" when it could not read a remote event log at all.
-                elseif ($testText -match 'event log .+? could not\s+be\s+queried') { 'CouldNotRun' }
+                # dcdiag says "failed" when it was not allowed to run the check at all.
+                elseif ($testText -match 'event log .+? could not\s+be\s+queried|User credentials does not have permission|DsReplicaGetInfo\(.*?\) failed, error 0x2105|Could not open Service Control Manager .*error 0x5\b') { 'CouldNotRun' }
                 else { 'Failed' }
                 $currentTest = $null
             }
@@ -336,7 +336,7 @@ function Test-ADDCDiagHealth {
                 $testResults  = ConvertFrom-ADOKDcDiagOutput -Lines $diag.Lines
                 $failingTests = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'Failed' } | ForEach-Object { $_.Key })
                 $status       = if ($failingTests.Count -gt 0) { 'Failing' } else { 'Healthy' }
-                $notRun = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'CouldNotRun' } | ForEach-Object { "$($_.Key) (event log unreadable)" })
+                $notRun = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'CouldNotRun' } | ForEach-Object { "$($_.Key) (could not run)" })
                 if ($notRun.Count -gt 0) {
                     if ($failingTests.Count -eq 0) { $status = 'Unknown' }
                     $failingTests = @($failingTests) + $notRun

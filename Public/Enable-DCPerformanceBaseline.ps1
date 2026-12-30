@@ -74,7 +74,9 @@ try {
     }
     $result.FolderReady = $true
 
-    $createOutput = & logman.exe create counter DC_Baseline_Monitoring `
+    $null = & logman.exe query DC_Baseline_Monitoring 2>&1
+    $exists = $LASTEXITCODE -eq 0
+    $createOutput = if ($exists) { 'Already exists' } else { & logman.exe create counter DC_Baseline_Monitoring `
         -c "\Processor(_Total)\% Processor Time" `
            "\Memory\Available MBytes" `
            "\Memory\Pages/sec" `
@@ -90,12 +92,13 @@ try {
         -f bincirc `
         -max 500 `
         -v mmddhhmm `
-        -cnf 01:00:00 2>&1 | Out-String
-    $result.CollectorCreateExitCode = $LASTEXITCODE
+        -cnf 01:00:00 2>&1 | Out-String }
+    $result.CollectorCreateExitCode = if ($exists) { 0 } else { $LASTEXITCODE }
     $result.CollectorCreateOutput   = $createOutput.Trim()
 
     $startOutput = & logman.exe start DC_Baseline_Monitoring 2>&1 | Out-String
-    $result.CollectorStartExitCode = $LASTEXITCODE
+    # -2147020576 is what logman returns for a collector that is already running.
+    $result.CollectorStartExitCode = if ($exists -and $LASTEXITCODE -eq -2147020576) { 0 } else { $LASTEXITCODE }
     $result.CollectorStartOutput   = $startOutput.Trim()
 }
 catch {
@@ -166,15 +169,15 @@ finally {
             }
 
             if ($deployResult.CollectorCreateExitCode -eq 0) {
-                Write-Host "  [OK] Data Collector Set created on $DC"
+                Write-Host "  [OK] Data Collector Set present on $DC"
             }
             else {
                 Write-ADOKWarning "  [WARN] logman create exited $($deployResult.CollectorCreateExitCode) on $DC : $($deployResult.CollectorCreateOutput)"
             }
 
             if ($deployResult.CollectorStartExitCode -eq 0) {
-                Write-ADOKLog -Message "Data Collector Set started on $DC"
-                Write-Host "  [OK] Data Collector Set started on $DC"
+                Write-ADOKLog -Message "Data Collector Set running on $DC"
+                Write-Host "  [OK] Data Collector Set running on $DC"
             }
             else {
                 Write-ADOKWarning "  [WARN] logman start exited $($deployResult.CollectorStartExitCode) on $DC : $($deployResult.CollectorStartOutput)"

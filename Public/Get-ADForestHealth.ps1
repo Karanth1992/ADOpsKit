@@ -160,15 +160,15 @@ function Get-ADForestHealth {
 
             $testText = ''
             foreach ($line in $dcdiagOutput) {
-                $testText = "$testText $($line.Trim())"
+                $testText = "$testText $line" -replace '\s+', ' '
                 if ($line -match 'Starting test:') {
                     $testText = ''
                     $testName = ($line -replace '.*Starting test:').Trim()
                 }
                 if ($line -match 'passed test|failed test') {
                     $testStatus = if ($line -match 'passed test') { 'Passed' } else { 'Failed' }
-                    # dcdiag says "failed" when it could not read a remote event log at all.
-                    if ($testStatus -eq 'Failed' -and $testText -match 'event log .+? could not\s+be\s+queried') { $testStatus = 'Unknown' }
+                    # dcdiag says "failed" when it was not allowed to run the check at all.
+                    if ($testStatus -eq 'Failed' -and $testText -match 'event log .+? could not\s+be\s+queried|User credentials does not have permission|DsReplicaGetInfo\(.*?\) failed, error 0x2105|Could not open Service Control Manager .*error 0x5\b') { $testStatus = 'Unknown' }
                 }
                 if ($testName -and $testStatus) {
                     if ($results.PSObject.Properties.Name -contains $testName) {

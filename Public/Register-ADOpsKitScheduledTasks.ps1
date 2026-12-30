@@ -334,7 +334,8 @@ namespace ADOpsKitInternal {
             [string]$BasePath,
             [string]$ScriptsPath = 'C:\ADOpsKit\TaskScripts',
             [int]$RetentionDays,
-            [hashtable]$EmailConfig
+            [hashtable]$EmailConfig,
+            [string]$ModuleReference = 'ADOpsKit'
         )
 
         if (-not $PSCmdlet.ShouldProcess("\ADOpsKit\$TaskName", 'Register scheduled task and write task script')) { return }
@@ -438,7 +439,7 @@ if ((Test-Path -LiteralPath `$logFile) -and ((Get-Item -LiteralPath `$logFile).L
 Start-Transcript -Path `$logFile -Append -Force
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Import-Module ADOpsKit -ErrorAction Stop
+    Import-Module '$(ConvertTo-EscapedLiteral $ModuleReference)' -ErrorAction Stop
     `$runStart = Get-Date
     # The functions report many failures with Write-Error, which does not throw.
     & {
@@ -868,6 +869,13 @@ exit `$exitCode
         'Get-ADReplicationTopologyDiagram' = "`$date = Get-Date -Format 'yyyy-MM-dd'; Get-ADReplicationTopologyDiagram -OutputPath `"$dqBase\Get-ADReplicationTopologyDiagram\`${date}_ADReplicationTopology.html`""
     }
 
+    # An all-users install is loaded by name so tasks follow upgrades. From anywhere
+    # else, a task must name this copy, or it loads whatever version is installed.
+    $moduleRoot      = Split-Path -Path $PSScriptRoot -Parent
+    $allUsersModules = Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules\'
+    $moduleReference = if ($moduleRoot.StartsWith($allUsersModules, [System.StringComparison]::OrdinalIgnoreCase)) { 'ADOpsKit' }
+                       else { Join-Path $moduleRoot 'ADOpsKit.psd1' }
+
     foreach ($cfg in $taskConfigs) {
         New-ADOpsKitTask `
             -TaskName      $cfg.Name `
@@ -879,7 +887,8 @@ exit `$exitCode
             -IsGmsa:$isGmsa `
             -BasePath      $OutputBasePath `
             -RetentionDays $RetentionDays `
-            -EmailConfig   $cfg.EmailConfig
+            -EmailConfig   $cfg.EmailConfig `
+            -ModuleReference $moduleReference
     }
 
     # --- Save replayable config (never contains passwords) ---

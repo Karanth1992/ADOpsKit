@@ -306,3 +306,29 @@ Describe 'Read-only CIM calls under -WhatIf' {
         @($calls | Where-Object { $_ -notmatch '-WhatIf:\$false' }).Count | Should -Be 0
     }
 }
+
+Describe 'dcdiag permission failures' {
+    BeforeAll {
+        Invoke-Expression (Get-SourceFunction 'Test-ADDCDiagHealth.ps1' 'ConvertFrom-ADOKDcDiagOutput')
+    }
+
+    It 'are reported as not run' {
+        # Lines dcdiag printed when run as a member server's SYSTEM account.
+        $parsed = ConvertFrom-ADOKDcDiagOutput -Lines @(
+            '      Starting test: NetLogons'
+            '         [DC01] User credentials does not have permission to perform this'
+            '         operation.'
+            '         ......................... DC01 failed test NetLogons'
+            '      Starting test: Replications'
+            '         [Replications Check,DC01] DsReplicaGetInfo(PENDING_OPS, NULL) failed,'
+            ''
+            '         error 0x2105 "Replication access was denied."'
+            '         ......................... DC01 failed test Replications'
+            '      Starting test: Services'
+            '         Could not open Service Control Manager on DC01.contoso.com, error 0x5'
+            '         "Access is denied."'
+            '         ......................... DC01 failed test Services'
+        )
+        @($parsed.Values | Where-Object { $_ -eq 'CouldNotRun' }).Count | Should -Be 3
+    }
+}

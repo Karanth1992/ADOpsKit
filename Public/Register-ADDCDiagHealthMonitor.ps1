@@ -203,6 +203,10 @@ function Register-ADDCDiagHealthMonitor {
         Write-Verbose "Could not determine local domain role via WMI: $($_.Exception.Message)"
     }
 
+    if (-not $RunAsCredential) {
+        Write-ADOKWarning 'The task will run as SYSTEM, which reaches other domain controllers as this computer account. Unless this computer is a domain controller, several dcdiag tests are then denied. Use -RunAsCredential with an account that has rights on the domain controllers.'
+    }
+
     # ============ RESOLVE MODULE MANIFEST PATH ============
     # $PSScriptRoot here is ADOpsKit\Public (this file's own folder),
     # regardless of where the caller invoked the function from.

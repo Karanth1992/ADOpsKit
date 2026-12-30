@@ -33,6 +33,9 @@ Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1.
 - `Get-InsecureLDAPBinds` and `Get-DCDecommissionReadiness` reported "nothing found" when the query failed; the latter could also lose its whole report.
 - A failed pending-reboot check was reported as no reboot pending.
 - Under `-WhatIf`, the pending-reboot check was skipped and CIM sessions were left open.
+- DC diagnostics that were denied permission were reported as failures.
+- Rerunning `Enable-DCPerformanceBaseline` warned that create and start had failed.
+- Tasks from `Register-ADOpsKitScheduledTasks` could load a different installed version of the module.
 - `Install-ADComputerUpdate` reported `Invalid namespace` for a computer without the SCCM client; it now says the client is unavailable, and reports an installed update as installed.
 - `Get-ADForestHealth` and `Test-ADDCDiagHealth` reported `DFSREvent`/`KccEvent` as failed when the DC's event logs could not be read; they now show Unknown.
 - Per-check timeouts did not return until the hung call did.
