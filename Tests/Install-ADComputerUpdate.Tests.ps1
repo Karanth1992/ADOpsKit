@@ -174,3 +174,47 @@ Describe "Install-ADComputerUpdate" {
         }
     }
 }
+
+Describe 'Install-ADComputerUpdate when nothing may be installed' {
+    BeforeAll {
+        if (-not (Get-Command Get-ADComputer -ErrorAction SilentlyContinue)) {
+            function global:Get-ADComputer { param([string]$SearchBase, [string]$Filter, [string[]]$Properties) }
+        }
+    }
+    BeforeEach {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Get-ADComputer { [pscustomobject]@{ Name = 'SRV01'; DNSHostName = 'SRV01.contoso.com'; Enabled = $true } }
+        Mock -ModuleName ADOpsKit Test-ADOKTcpPort { $true }
+        Mock -ModuleName ADOpsKit New-ADOKDcomCimSession {
+            New-CimSession -ComputerName $ComputerName -SessionOption (New-CimSessionOption -Protocol Dcom) -SkipTestConnection
+        }
+        Mock -ModuleName ADOpsKit Remove-CimSession { }
+        Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { $false }
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0 } }
+    }
+
+    It 'says the SCCM client is unavailable and installs nothing' {
+        Mock -ModuleName ADOpsKit Get-CimInstance {
+            if ($ClassName -eq 'CCM_SoftwareUpdate') { throw 'Invalid namespace' }
+        }
+        $result = Install-ADComputerUpdate -SearchBase 'OU=Servers,DC=contoso,DC=com' -KBId 'KB5050009' -OutputFolder (Join-Path $TestDrive 'nosccm') -Confirm:$false
+        $result.Status | Should -Be 'Error'
+        $result.SccmEvaluationState | Should -Be 'ClientUnavailable'
+        $result.Details | Should -Match 'SCCM client could not be queried'
+        Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 0 -Exactly
+    }
+
+    It 'installs nothing under -WhatIf when the update is available' {
+        Mock -ModuleName ADOpsKit Get-CimInstance {
+            if ($ClassName -eq 'CCM_SoftwareUpdate') {
+                New-CimInstance -ClassName 'CCM_SoftwareUpdate' -Namespace 'root/ccm/ClientSDK' -ClientOnly -Property @{
+                    ArticleID = '5050009'; EvaluationState = [uint32]1; ComplianceState = [uint32]0
+                }
+            }
+        }
+        $result = Install-ADComputerUpdate -SearchBase 'OU=Servers,DC=contoso,DC=com' -KBId 'KB5050009' -OutputFolder (Join-Path $TestDrive 'whatif') -WhatIf
+        $result.Details | Should -Match 'Skipped under -WhatIf'
+        Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 0 -Exactly
+    }
+}

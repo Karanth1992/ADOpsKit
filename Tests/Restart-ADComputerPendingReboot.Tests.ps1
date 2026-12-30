@@ -182,3 +182,34 @@ Describe "Restart-ADComputerPendingReboot" {
         }
     }
 }
+
+Describe 'Restart-ADComputerPendingReboot under -WhatIf' {
+    BeforeAll {
+        if (-not (Get-Command Get-ADComputer -ErrorAction SilentlyContinue)) {
+            function global:Get-ADComputer { param([string]$SearchBase, [string]$Filter, [string[]]$Properties) }
+        }
+    }
+
+    It 'reports a pending reboot without restarting' {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Get-ADComputer { [pscustomobject]@{ Name = 'SRV01'; DNSHostName = 'SRV01.contoso.com'; Enabled = $true } }
+        Mock -ModuleName ADOpsKit Test-ADOKTcpPort { $true }
+        Mock -ModuleName ADOpsKit New-ADOKDcomCimSession {
+            New-CimSession -ComputerName $ComputerName -SessionOption (New-CimSessionOption -Protocol Dcom) -SkipTestConnection
+        }
+        Mock -ModuleName ADOpsKit Remove-CimSession { }
+        Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { $true }
+        Mock -ModuleName ADOpsKit Get-CimInstance {
+            if ($ClassName -eq 'Win32_OperatingSystem') {
+                New-CimInstance -ClassName 'Win32_OperatingSystem' -ClientOnly -Property @{ CSName = 'SRV01'; LastBootUpTime = [datetime]'2026-12-18T10:00:00' }
+            }
+        }
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0 } }
+
+        $result = Restart-ADComputerPendingReboot -SearchBase 'OU=Servers,DC=contoso,DC=com' -OutputFolder (Join-Path $TestDrive 'whatif') -WhatIf
+        $result.PendingSource | Should -Not -Be 'None'
+        $result.RebootAction | Should -Not -Be 'Rebooted'
+        Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 0 -Exactly
+    }
+}
