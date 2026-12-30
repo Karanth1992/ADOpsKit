@@ -222,7 +222,8 @@ Describe 'Generated scheduled task script' {
             $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             New-ADOpsKitTask -TaskName 'T' -Description 'd' -ScriptBlock $Command -Account 'CONTOSO\svc$' -IsGmsa -BasePath $base -ScriptsPath (Join-Path $base 'Scripts') -Trigger (New-ScheduledTaskTrigger -Daily -At '06:00')
             $file = Join-Path $base 'Scripts\T.ps1'
-            (Get-Content -LiteralPath $file -Raw).Replace('Import-Module ADOpsKit -ErrorAction Stop', '') |
+            Get-Content -LiteralPath $file -Raw | Should -Match "Import-Module 'ADOpsKit'"
+            (Get-Content -LiteralPath $file -Raw).Replace("Import-Module 'ADOpsKit' -ErrorAction Stop", '') |
                 Set-Content -LiteralPath $file
             $null = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file
             $LASTEXITCODE
