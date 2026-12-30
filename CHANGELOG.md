@@ -13,7 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### [Unreleased]
 
-Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Not yet run against a live domain, and not run on PowerShell 7.
+Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Eight read-only functions were also run against a single-DC lab domain. Not run on PowerShell 7.
 
 #### Added
 - Operational log for every function (`C:\Temp\Reports`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.
@@ -32,6 +32,7 @@ Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1.
 - `Test-ADDCDiagHealth` reported `Healthy` when dcdiag returned no tests, and lost an alert if the email failed.
 - `Get-InsecureLDAPBinds` and `Get-DCDecommissionReadiness` reported "nothing found" when the query failed; the latter could also lose its whole report.
 - A failed pending-reboot check was reported as no reboot pending.
+- `Get-ADForestHealth` and `Test-ADDCDiagHealth` reported `DFSREvent`/`KccEvent` as failed when the DC's event logs could not be read; they now show Unknown.
 - Per-check timeouts did not return until the hung call did.
 - `Get-ADArchitectureAssessment` collected DNS over WinRM and raised a false finding when it failed.
 - `Get-AccountLockoutReport` could report no lockouts when the query failed.

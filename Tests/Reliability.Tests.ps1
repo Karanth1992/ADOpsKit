@@ -248,3 +248,23 @@ Describe 'Test-DCPortHealth UDP ports' {
         ($rows.Port | Sort-Object) -join ',' | Should -Be '137,138'
     }
 }
+
+Describe 'dcdiag event-log tests that could not run' {
+    BeforeAll {
+        Invoke-Expression (Get-SourceFunction 'Test-ADDCDiagHealth.ps1' 'ConvertFrom-ADOKDcDiagOutput')
+    }
+
+    It 'are not reported as failed' {
+        # Shape of real dcdiag output when remote event log access is blocked.
+        $parsed = ConvertFrom-ADOKDcDiagOutput -Lines @(
+            '      Starting test: KccEvent'
+            '         The event log Directory Service on server DC01.contoso.com could not'
+            '         be queried, error 0x6ba "The RPC server is unavailable."'
+            '         ......................... DC01 failed test KccEvent'
+            '      Starting test: Replications'
+            '         ......................... DC01 failed test Replications'
+        )
+        $parsed['KccEvent'] | Should -Be 'CouldNotRun'
+        $parsed['Replications'] | Should -Be 'Failed'
+    }
+}

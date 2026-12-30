@@ -158,12 +158,17 @@ function Get-ADForestHealth {
             $testName     = $null
             $testStatus   = $null
 
+            $testText = ''
             foreach ($line in $dcdiagOutput) {
+                $testText = "$testText $($line.Trim())"
                 if ($line -match 'Starting test:') {
+                    $testText = ''
                     $testName = ($line -replace '.*Starting test:').Trim()
                 }
                 if ($line -match 'passed test|failed test') {
                     $testStatus = if ($line -match 'passed test') { 'Passed' } else { 'Failed' }
+                    # dcdiag says "failed" when it could not read a remote event log at all.
+                    if ($testStatus -eq 'Failed' -and $testText -match 'event log .+? could not\s+be\s+queried') { $testStatus = 'Unknown' }
                 }
                 if ($testName -and $testStatus) {
                     if ($results.PSObject.Properties.Name -contains $testName) {
@@ -276,6 +281,7 @@ function Get-ADForestHealth {
         $color = switch ($Value) {
             { $_ -in 'Success','Passed','Pass' } { 'background-color:#6BBF59;color:#000;' }
             'Warn'                               { 'background-color:#FFD966;color:#000;' }
+            'Unknown'                            { 'background-color:#D0D7DE;color:#000;' }
             { $_ -in 'Fail','Failed' }           { 'background-color:#D9534F;color:#fff;' }
             default                              { '' }
         }

@@ -753,7 +753,7 @@ function Write-ADOKLog {
         # Scheduled runs can overlap; retry briefly while another writer holds the file.
         for ($attempt = 1; $attempt -le 5; $attempt++) {
             try {
-                [System.IO.File]::AppendAllText($path, $line)
+                [System.IO.File]::AppendAllText($path, $line, [System.Text.Encoding]::UTF8)
                 break
             }
             catch [System.IO.IOException] {

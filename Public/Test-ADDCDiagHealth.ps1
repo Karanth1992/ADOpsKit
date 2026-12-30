@@ -227,12 +227,18 @@ function Test-ADDCDiagHealth {
         param([string[]]$Lines)
         $tests       = [ordered]@{}
         $currentTest = $null
+        $testText    = ''
         foreach ($line in $Lines) {
+            $testText = "$testText $($line.Trim())"
             if ($line -match 'Starting test:\s*(.+?)\s*$') {
                 $currentTest = $Matches[1].Trim()
+                $testText    = ''
             }
             elseif ($currentTest -and $line -match 'passed test|failed test') {
-                $tests[$currentTest] = if ($line -match 'passed test') { 'Passed' } else { 'Failed' }
+                $tests[$currentTest] = if ($line -match 'passed test') { 'Passed' }
+                # dcdiag says "failed" when it could not read a remote event log at all.
+                elseif ($testText -match 'event log .+? could not\s+be\s+queried') { 'CouldNotRun' }
+                else { 'Failed' }
                 $currentTest = $null
             }
         }
@@ -330,6 +336,11 @@ function Test-ADDCDiagHealth {
                 $testResults  = ConvertFrom-ADOKDcDiagOutput -Lines $diag.Lines
                 $failingTests = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'Failed' } | ForEach-Object { $_.Key })
                 $status       = if ($failingTests.Count -gt 0) { 'Failing' } else { 'Healthy' }
+                $notRun = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'CouldNotRun' } | ForEach-Object { "$($_.Key) (event log unreadable)" })
+                if ($notRun.Count -gt 0) {
+                    if ($failingTests.Count -eq 0) { $status = 'Unknown' }
+                    $failingTests = @($failingTests) + $notRun
+                }
                 if (@($testResults.GetEnumerator()).Count -eq 0) {
                     # Access denied, bad name or a broken dcdiag run: nothing was tested.
                     $status       = 'Unknown'
