@@ -313,7 +313,7 @@ function Restart-ADComputerPendingReboot {
                 continue
             }
             finally {
-                if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+                if ($cimSession) { Remove-CimSession -CimSession $cimSession -WhatIf:$false -Confirm:$false }
                 $cimSession = $null
             }
 
@@ -386,7 +386,7 @@ function Restart-ADComputerPendingReboot {
                     Write-Verbose "Recovery poll still waiting on $targetName : $($_.Exception.Message)"
                 }
                 finally {
-                    if ($pollSession) { Remove-CimSession -CimSession $pollSession }
+                    if ($pollSession) { Remove-CimSession -CimSession $pollSession -WhatIf:$false -Confirm:$false }
                 }
             }
 

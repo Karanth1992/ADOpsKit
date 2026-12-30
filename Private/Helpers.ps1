@@ -473,7 +473,7 @@ function Get-ADOKCimInstance {
         Get-CimInstance @queryArgs
     }
     finally {
-        if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+        if ($cimSession) { Remove-CimSession -CimSession $cimSession -WhatIf:$false -Confirm:$false }
     }
 }
 
@@ -610,21 +610,21 @@ function Test-ADOKPendingReboot {
 
     # StdRegProv reports "key or value absent" through ReturnValue. A failed
     # call or access denied (5) must not read as "no reboot pending".
-    $cbs = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -Arguments @{
+    $cbs = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -WhatIf:$false -Confirm:$false -Arguments @{
         hDefKey     = $hklm
         sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
     } -ErrorAction Stop
     if ($cbs.ReturnValue -eq 5) { throw 'Access denied reading the pending-reboot registry keys (StdRegProv returned 5).' }
     if ($cbs.ReturnValue -eq 0) { return $true }
 
-    $wu = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -Arguments @{
+    $wu = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -WhatIf:$false -Confirm:$false -Arguments @{
         hDefKey     = $hklm
         sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
     } -ErrorAction Stop
     if ($wu.ReturnValue -eq 5) { throw 'Access denied reading the pending-reboot registry keys (StdRegProv returned 5).' }
     if ($wu.ReturnValue -eq 0) { return $true }
 
-    $pfro = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetMultiStringValue' -Arguments @{
+    $pfro = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetMultiStringValue' -WhatIf:$false -Confirm:$false -Arguments @{
         hDefKey     = $hklm
         sSubKeyName = 'SYSTEM\CurrentControlSet\Control\Session Manager'
         sValueName  = 'PendingFileRenameOperations'
@@ -820,7 +820,7 @@ function Get-ADOKLdapDiagnosticLevel {
     $session = $null
     try {
         $session = New-ADOKDcomCimSession -ComputerName $ComputerName
-        $result = Invoke-CimMethod -CimSession $session -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetDWORDValue' -Arguments @{
+        $result = Invoke-CimMethod -CimSession $session -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetDWORDValue' -WhatIf:$false -Confirm:$false -Arguments @{
             hDefKey     = [uint32]2147483650
             sSubKeyName = 'SYSTEM\CurrentControlSet\Services\NTDS\Diagnostics'
             sValueName  = '16 LDAP Interface Events'
@@ -834,6 +834,6 @@ function Get-ADOKLdapDiagnosticLevel {
         return $null
     }
     finally {
-        if ($session) { Remove-CimSession -CimSession $session }
+        if ($session) { Remove-CimSession -CimSession $session -WhatIf:$false -Confirm:$false }
     }
 }

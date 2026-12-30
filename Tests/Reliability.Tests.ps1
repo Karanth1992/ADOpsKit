@@ -137,6 +137,7 @@ Describe 'Get-DCDecommissionReadiness with every query failing' {
         Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
         Mock -ModuleName ADOpsKit Write-Host { }
         Mock -ModuleName ADOpsKit Test-Connection { $true }
+        Mock -ModuleName ADOpsKit Test-Path { Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath }
         Mock -ModuleName ADOpsKit Test-Path { $false } -ParameterFilter { "$LiteralPath" -like '\\*' }
         Mock -ModuleName ADOpsKit New-ADOKDcomCimSession { throw 'access denied' }
         Mock -ModuleName ADOpsKit Get-WinEvent { throw 'access denied' }
@@ -274,6 +275,7 @@ Describe 'Get-DCDecommissionReadiness logon activity' {
         Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
         Mock -ModuleName ADOpsKit Write-Host { }
         Mock -ModuleName ADOpsKit Test-Connection { $true }
+        Mock -ModuleName ADOpsKit Test-Path { Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath }
         Mock -ModuleName ADOpsKit Test-Path { $false } -ParameterFilter { "$LiteralPath" -like '\\*' }
         Mock -ModuleName ADOpsKit New-ADOKDcomCimSession { throw 'not under test' }
         foreach ($command in 'Get-ADDomainController', 'Get-ADDomain', 'Get-ADForest', 'Get-ADReplicationPartnerMetadata',
@@ -293,5 +295,14 @@ Describe 'Get-DCDecommissionReadiness logon activity' {
         $ntlm.Count | Should -Be 3
         $logons.Count | Should -Be 1000
         $logons.CoversSince | Should -Not -Be $ntlm.CoversSince
+    }
+}
+
+Describe 'Read-only CIM calls under -WhatIf' {
+    It 'are not skipped by the registry checks' {
+        $helpers = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Private\Helpers.ps1')
+        $calls = @($helpers | Where-Object { $_ -match "Invoke-CimMethod .*StdRegProv" })
+        $calls.Count | Should -BeGreaterThan 0
+        @($calls | Where-Object { $_ -notmatch '-WhatIf:\$false' }).Count | Should -Be 0
     }
 }

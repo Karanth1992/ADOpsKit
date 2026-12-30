@@ -139,7 +139,7 @@ finally {
                     -Arguments @{ CommandLine = "powershell.exe -NonInteractive -ExecutionPolicy Bypass -File `"$remoteScriptPath`"" } -ErrorAction Stop
             }
             finally {
-                if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+                if ($cimSession) { Remove-CimSession -CimSession $cimSession -WhatIf:$false -Confirm:$false }
             }
             if ($launch.ReturnValue -ne 0) {
                 Write-ADOKWarning "  [WARN] Could not launch deployment process on $DC (WMI ReturnValue: $($launch.ReturnValue))"

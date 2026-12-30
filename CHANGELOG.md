@@ -32,6 +32,8 @@ Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1.
 - `Test-ADDCDiagHealth` reported `Healthy` when dcdiag returned no tests, and lost an alert if the email failed.
 - `Get-InsecureLDAPBinds` and `Get-DCDecommissionReadiness` reported "nothing found" when the query failed; the latter could also lose its whole report.
 - A failed pending-reboot check was reported as no reboot pending.
+- Under `-WhatIf`, the pending-reboot check was skipped and CIM sessions were left open.
+- `Install-ADComputerUpdate` reported `Invalid namespace` for a computer without the SCCM client; it now says the client is unavailable, and reports an installed update as installed.
 - `Get-ADForestHealth` and `Test-ADDCDiagHealth` reported `DFSREvent`/`KccEvent` as failed when the DC's event logs could not be read; they now show Unknown.
 - Per-check timeouts did not return until the hung call did.
 - `Get-ADArchitectureAssessment` collected DNS over WinRM and raised a false finding when it failed.

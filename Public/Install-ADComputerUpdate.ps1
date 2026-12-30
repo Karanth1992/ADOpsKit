@@ -215,8 +215,19 @@ function Install-ADComputerUpdate {
             }
 
             # Query SCCM client SDK for matching update.
-            $sccmUpdates = @(Get-CimInstance -CimSession $cimSession -Namespace 'root/ccm/ClientSDK' `
-                -ClassName 'CCM_SoftwareUpdate' -Filter "ArticleID='$kbNumeric'" -ErrorAction Stop)
+            $sccmUpdates = @()
+            $sccmError   = $null
+            try {
+                $sccmUpdates = @(Get-CimInstance -CimSession $cimSession -Namespace 'root/ccm/ClientSDK' `
+                    -ClassName 'CCM_SoftwareUpdate' -Filter "ArticleID='$kbNumeric'" -ErrorAction Stop)
+            }
+            catch {
+                $sccmError = $_.Exception.Message
+                if ($qfeMatches.Count -eq 0) {
+                    $record.SccmEvaluationState = 'ClientUnavailable'
+                    throw "The SCCM client could not be queried, so $kbNormal cannot be installed from here: $sccmError"
+                }
+            }
 
             $targetUpdate = $null
             if ($sccmUpdates.Count -gt 0) {
@@ -229,7 +240,7 @@ function Install-ADComputerUpdate {
                 }
             }
             else {
-                $record.SccmEvaluationState = 'NotFound'
+                $record.SccmEvaluationState = if ($sccmError) { 'ClientUnavailable' } else { 'NotFound' }
             }
 
             $sccmInstalled = ($null -ne $targetUpdate -and [int]$targetUpdate.ComplianceState -eq 1)
@@ -320,7 +331,7 @@ function Install-ADComputerUpdate {
             Write-ADOKWarn "$targetName : Error - $($_.Exception.Message)"
         }
         finally {
-            if ($cimSession) { Remove-CimSession -CimSession $cimSession }
+            if ($cimSession) { Remove-CimSession -CimSession $cimSession -WhatIf:$false -Confirm:$false }
         }
 
         $results.Add([PSCustomObject]$record)
