@@ -122,16 +122,16 @@ function Get-AccountLockoutReport {
     $shareLockCsv    = "$SharedPath\${datePrefix}_Computers_Causing_locked_users.csv"
     $shareLockHtml   = "$SharedPath\${datePrefix}_Computers_Causing_Lockouts.html"
 
-    Remove-ExistingFile -Files @($fileLockList, $fileLockCsvTemp, $fileLockCsvSort)
+    Remove-ExistingFile -Files @($fileLockList, $fileLockCsvTemp, $fileLockCsvSort, $fileLockHtml)
 
     # ============ DISCOVER PDC AND LOCKED USERS ============
 
     $startDate   = Get-Date
-    $pdc         = Get-ADDomainController -Discover -Service PrimaryDC
+    $pdc         = Get-ADDomainController -Discover -Service PrimaryDC -ErrorAction Stop
     # Force array context: Select-Object -ExpandProperty returns a bare string
     # (no .Count) rather than a one-element array when exactly one account is
     # locked out, which would otherwise make $userCount silently blank.
-    $lockedUsers = @(Search-ADAccount -LockedOut | Select-Object -ExpandProperty Name)
+    $lockedUsers = @(Search-ADAccount -LockedOut -ErrorAction Stop | Select-Object -ExpandProperty Name)
     $userCount   = $lockedUsers.Count
 
     $lockedUsers | Out-File -LiteralPath $fileLockList

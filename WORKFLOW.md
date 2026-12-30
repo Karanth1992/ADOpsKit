@@ -133,7 +133,7 @@ flowchart TD
 ```
 C:\ADOpsKit\Reports\
 ├── Get-ADForestHealth\
-│   └── 2026-06-30_ADHealth_Karanth.Lab.html
+│   └── 2026-06-30_ADHealth_contoso.com.html
 ├── Test-DCPortHealth\
 │   └── 2026-06-30_DCPortHealth.csv
 ├── Get-AccountLockoutReport\

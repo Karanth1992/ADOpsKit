@@ -69,21 +69,37 @@ function Get-InsecureLDAPBinds {
     $DomainControllers    = Get-ADDomainController -Filter *
     $AllInsecureLDAPBinds = [System.Collections.Generic.List[PSCustomObject]]::new()
 
+    # Track coverage so "none found" is never reported for DCs that were not checked.
+    $queriedCount = 0
+    $gaps         = [System.Collections.Generic.List[string]]::new()
+
     foreach ($DC in $DomainControllers) {
         $ComputerName = $DC.HostName
         Write-Host "Checking connectivity to $ComputerName..."
 
         if (-not (Test-Connection -ComputerName $ComputerName -Count 1 -Quiet -ErrorAction SilentlyContinue)) {
             Write-ADOKWarning "$ComputerName is not responding to ping. Skipping."
+            $gaps.Add("$ComputerName (no ping)")
             continue
         }
 
         if (-not (Test-ADOKTcpPort -ComputerName $ComputerName -Port 135 -TimeoutSeconds 15)) {
             Write-ADOKWarning "Cannot connect to RPC port 135 on $ComputerName. Skipping."
+            $gaps.Add("$ComputerName (RPC unreachable)")
             continue
         }
 
         Write-Host "Connectivity OK for $ComputerName. Querying event logs via WMI..."
+
+        $level = Get-ADOKLdapDiagnosticLevel -ComputerName $ComputerName
+        if ($null -eq $level) {
+            Write-ADOKWarning "Could not read the LDAP diagnostic level on $ComputerName, so event 2889 logging is unconfirmed."
+            $gaps.Add("$ComputerName (diagnostic level unknown)")
+        }
+        elseif ($level -lt 2) {
+            Write-ADOKWarning "$ComputerName does not log insecure binds: '16 LDAP Interface Events' is $level, needs 2."
+            $gaps.Add("$ComputerName (2889 logging off)")
+        }
 
         try {
             $wmiQuery = "SELECT * FROM Win32_NTLogEvent WHERE Logfile='Directory Service' AND EventCode=2889"
@@ -95,8 +111,11 @@ function Get-InsecureLDAPBinds {
         }
         catch {
             Write-ADOKWarning "WMI query failed for $ComputerName : $_"
+            $gaps.Add("$ComputerName (event query failed)")
             continue
         }
+
+        $queriedCount++
 
         foreach ($LdapEvent in $FilteredEvents) {
           try {
@@ -172,8 +191,17 @@ function Get-InsecureLDAPBinds {
         Write-ADOKLog -Message "$($AllInsecureLDAPBinds.Count) record(s) saved to $outputFile"
         Write-Host "$($AllInsecureLDAPBinds.Count) record(s) saved to $outputFile"
     }
-    else {
+    elseif ($queriedCount -gt 0 -and $gaps.Count -eq 0) {
+        Write-ADOKLog -Message "No insecure LDAP binds found in the last $Hours hours on $queriedCount DC(s)."
         Write-Host "No insecure LDAP binds found in the last $Hours hours."
+    }
+
+    if ($queriedCount -eq 0) {
+        Write-ADOKLog -Level ERROR -Message "No domain controller could be queried. Result is UNKNOWN. $($gaps -join ', ')"
+        Write-Error "No domain controller could be queried. Result is UNKNOWN. $($gaps -join ', ')"
+    }
+    elseif ($gaps.Count -gt 0) {
+        Write-ADOKWarning "Results are incomplete: $($gaps -join ', ')"
     }
     }
     catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }

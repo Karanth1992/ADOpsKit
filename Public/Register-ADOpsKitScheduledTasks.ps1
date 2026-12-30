@@ -376,6 +376,7 @@ namespace ADOpsKitInternal {
     # --- Email report ---
     try {
         `$reportFiles = Get-ChildItem -Path '$sqReportDir' -File -ErrorAction SilentlyContinue |
+                        Where-Object { `$_.LastWriteTime -ge `$runStart } |
                         Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if (`$reportFiles) {
             `$mailParams = @{
@@ -393,8 +394,8 @@ $credLine
             Send-MailMessage @mailParams
             Write-Host '  Report emailed to $sqTo'
         } else {
-            Write-Warning "No report file found to email for $TaskName"
-            `$exitCode = 2
+            # Not a failure by itself: some reports write no file when there is nothing to report.
+            Write-Warning "This run produced no report file to email for $TaskName"
         }
     } catch {
         Write-Warning "Email failed for $TaskName : `$_"
@@ -436,7 +437,13 @@ Start-Transcript -Path `$logFile -Append -Force
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Import-Module ADOpsKit -ErrorAction Stop
-    $ScriptBlock
+    `$runStart = Get-Date
+    # The functions report many failures with Write-Error, which does not throw.
+    & {
+        $ScriptBlock
+    } 2>&1 | ForEach-Object {
+        if (`$_ -is [System.Management.Automation.ErrorRecord]) { Write-Warning "`$_"; `$exitCode = 1 } else { `$_ }
+    }
 $emailBlock
 $retentionBlock
 } catch {

@@ -255,7 +255,7 @@ function Get-ADOKLdapAttr {
 function ConvertFrom-ADOKDistinguishedName {
     <#
     .SYNOPSIS
-        Converts a naming context like DC=Karanth,DC=Lab to Karanth.Lab.
+        Converts a naming context like DC=corp,DC=contoso,DC=com to corp.contoso.com.
     .NOTES
         Internal ADOpsKit helper. Not exported.
     #>
@@ -355,8 +355,10 @@ function Invoke-ADOKWithTimeout {
     $completed = $asyncResult.AsyncWaitHandle.WaitOne($TimeoutMs)
 
     if (-not $completed) {
-        $powershell.Stop()
-        $powershell.Dispose()
+        # Stop() and Dispose() both block until the hung call returns, which is
+        # exactly what this timeout exists to avoid. Request the stop and leave
+        # the runspace to be collected.
+        $null = $powershell.BeginStop($null, $null)
         return [pscustomobject]@{
             TimedOut      = $true
             Output        = $null
@@ -606,24 +608,29 @@ function Test-ADOKPendingReboot {
 
     $hklm = [uint32]2147483650  # 0x80000002
 
+    # StdRegProv reports "key or value absent" through ReturnValue. A failed
+    # call or access denied (5) must not read as "no reboot pending".
     $cbs = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -Arguments @{
         hDefKey     = $hklm
         sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
-    } -ErrorAction SilentlyContinue
-    if ($cbs -and $cbs.ReturnValue -eq 0) { return $true }
+    } -ErrorAction Stop
+    if ($cbs.ReturnValue -eq 5) { throw 'Access denied reading the pending-reboot registry keys (StdRegProv returned 5).' }
+    if ($cbs.ReturnValue -eq 0) { return $true }
 
     $wu = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'EnumKey' -Arguments @{
         hDefKey     = $hklm
         sSubKeyName = 'SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
-    } -ErrorAction SilentlyContinue
-    if ($wu -and $wu.ReturnValue -eq 0) { return $true }
+    } -ErrorAction Stop
+    if ($wu.ReturnValue -eq 5) { throw 'Access denied reading the pending-reboot registry keys (StdRegProv returned 5).' }
+    if ($wu.ReturnValue -eq 0) { return $true }
 
     $pfro = Invoke-CimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetMultiStringValue' -Arguments @{
         hDefKey     = $hklm
         sSubKeyName = 'SYSTEM\CurrentControlSet\Control\Session Manager'
         sValueName  = 'PendingFileRenameOperations'
-    } -ErrorAction SilentlyContinue
-    if ($pfro -and $pfro.ReturnValue -eq 0 -and @($pfro.sValue | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) {
+    } -ErrorAction Stop
+    if ($pfro.ReturnValue -eq 5) { throw 'Access denied reading the pending-reboot registry keys (StdRegProv returned 5).' }
+    if ($pfro.ReturnValue -eq 0 -and @($pfro.sValue | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) {
         return $true
     }
 
@@ -794,4 +801,39 @@ function Stop-ADOKLog {
     $outcome = if ($context.Failed) { 'END (with errors)' } else { 'END' }
     Write-ADOKLog -Message "$outcome duration=${seconds}s"
     $script:ADOKLogStack.RemoveAt($script:ADOKLogStack.Count - 1)
+}
+
+function Get-ADOKLdapDiagnosticLevel {
+    <#
+    .SYNOPSIS
+        Returns a DC's "16 LDAP Interface Events" diagnostic level, or $null
+        when it cannot be read. Event 2889 is only logged at level 2 or higher.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ComputerName
+    )
+    Set-StrictMode -Version Latest
+
+    $session = $null
+    try {
+        $session = New-ADOKDcomCimSession -ComputerName $ComputerName
+        $result = Invoke-CimMethod -CimSession $session -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName 'GetDWORDValue' -Arguments @{
+            hDefKey     = [uint32]2147483650
+            sSubKeyName = 'SYSTEM\CurrentControlSet\Services\NTDS\Diagnostics'
+            sValueName  = '16 LDAP Interface Events'
+        } -ErrorAction Stop
+        if ($result.ReturnValue -eq 0) { return [int]$result.uValue }
+        if ($result.ReturnValue -in 1, 2) { return 0 }
+        return $null
+    }
+    catch {
+        Write-Verbose "Could not read the LDAP diagnostic level on $ComputerName : $($_.Exception.Message)"
+        return $null
+    }
+    finally {
+        if ($session) { Remove-CimSession -CimSession $session }
+    }
 }

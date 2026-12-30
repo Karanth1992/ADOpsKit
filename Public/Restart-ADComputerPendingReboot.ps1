@@ -225,12 +225,14 @@ function Restart-ADComputerPendingReboot {
 
                 # 1. OS pending-reboot registry check (StdRegProv)
                 $osPending = $false
+                $osCheckError = $null
                 try {
                     $osPending = Test-ADOKPendingReboot -CimSession $cimSession
                     if ($osPending) { $pendingSources.Add('OSRegistry') }
                 }
                 catch {
-                    Write-Verbose "OS pending reboot check failed on $targetName : $($_.Exception.Message)"
+                    $osCheckError = $_.Exception.Message
+                    Write-ADOKWarning "OS pending reboot check failed on $targetName : $osCheckError"
                 }
 
                 # 2. SCCM pending-reboot state check (isolated so non-SCCM hosts work normally)
@@ -244,6 +246,14 @@ function Restart-ADComputerPendingReboot {
                 }
                 catch {
                     Write-Verbose "SCCM client check skipped/unavailable on $targetName : $($_.Exception.Message)"
+                }
+
+                if ($pendingSources.Count -eq 0 -and $osCheckError) {
+                    $record.Status        = 'Unknown'
+                    $record.PendingSource = 'Unknown'
+                    $record.Details       = "Could not check for a pending reboot; skipped. $osCheckError"
+                    $results.Add([PSCustomObject]$record)
+                    continue
                 }
 
                 if ($pendingSources.Count -eq 0) {

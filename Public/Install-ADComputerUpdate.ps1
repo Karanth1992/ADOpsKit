@@ -285,7 +285,7 @@ function Install-ADComputerUpdate {
             }
 
             # Optional reboot ONLY when explicitly requested and reboot is already pending.
-            if ($AllowReboot -and $osPendingReboot -and $record.Status -notin @('WhatIf')) {
+            if ($AllowReboot -and $osPendingReboot -and $record.Status -notin @('WhatIf', 'InstallTriggered', 'AlreadyInProgress')) {
                 if ($PSCmdlet.ShouldProcess($targetName, "Reboot computer to finish $kbNormal installation")) {
                     $osInstance = Get-CimInstance -CimSession $cimSession -ClassName 'Win32_OperatingSystem' -ErrorAction Stop
                     $rebootResult = Invoke-CimMethod -InputObject $osInstance -MethodName 'Reboot' -ErrorAction Stop
@@ -301,6 +301,10 @@ function Install-ADComputerUpdate {
                 else {
                     $record.RebootAction = 'WhatIf'
                 }
+            }
+            elseif ($osPendingReboot -and $AllowReboot -and $record.Status -in @('InstallTriggered', 'AlreadyInProgress')) {
+                $record.RebootAction = 'Deferred (install in progress)'
+                Write-ADOKWarn "$targetName : Reboot deferred so the running installation is not interrupted."
             }
             elseif ($osPendingReboot -and -not $AllowReboot) {
                 $record.RebootAction = 'None (operator-controlled)'

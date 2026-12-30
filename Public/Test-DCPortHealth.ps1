@@ -44,8 +44,8 @@ function Test-DCPortHealth {
       a failed export is now an error.
     - -NoTypeInformation is only passed on 5.1 (7.7+ warns it is obsolete).
 
-    Known limitation: 137 (NetBIOS-NS) and 138 (NetBIOS-DGM) are UDP
-    ports. This function tests TCP only, so they always show Closed.
+    137 (NetBIOS-NS) and 138 (NetBIOS-DGM) are UDP ports. This function
+    tests TCP only, so their rows show NotTested.
 
     Port reference:
     88    - Kerberos
@@ -108,9 +108,17 @@ function Test-DCPortHealth {
         foreach ($entry in $portsToCheck.GetEnumerator()) {
             $port        = $entry.Key
             $serviceName = $entry.Value
-            $isOpen      = Test-ADOKTcpPort -ComputerName $dc.HostName -Port $port -TimeoutSeconds $TimeoutSeconds
-            $status      = if ($isOpen) { 'Open' } else { 'Closed' }
-            $color        = if ($isOpen) { 'Green' } else { 'Red' }
+            if ($port -in 137, 138) {
+                # UDP-only ports: a TCP probe would always report them Closed.
+                $status = 'NotTested'
+                $color  = 'Gray'
+            }
+            else {
+                $isOpen = Test-ADOKTcpPort -ComputerName $dc.HostName -Port $port -TimeoutSeconds $TimeoutSeconds
+                $status = if ($isOpen) { 'Open' } else { 'Closed' }
+                $color  = if ($isOpen) { 'Green' } else { 'Red' }
+                if (-not $isOpen) { Write-ADOKLog -Level WARN -Message "$($dc.HostName) port $port ($serviceName) Closed" }
+            }
 
             Write-Host "  Port $($port.ToString().PadRight(5)) $($serviceName.PadRight(14)) $status" -ForegroundColor $color
 
@@ -135,7 +143,7 @@ function Test-DCPortHealth {
     Write-Host "`n===== CLOSED PORTS SUMMARY =====" -ForegroundColor Yellow
 
     if ($closed.Count -eq 0) {
-        Write-Host "All ports open on all domain controllers." -ForegroundColor Green
+        Write-Host "All tested ports open on all domain controllers." -ForegroundColor Green
     }
     else {
         $closed | Sort-Object DomainController, Port |

@@ -1572,8 +1572,11 @@ function Get-ADArchitectureAssessment {
         }
 
         foreach ($dnsServer in $dnsDcCandidates) {
+            $dnsSession = $null
             try {
-                $zones = @(Get-DnsServerZone -ComputerName $dnsServer -ErrorAction Stop)
+                # -ComputerName would use WinRM; an explicit DCOM session does not.
+                $dnsSession = New-ADOKDcomCimSession -ComputerName $dnsServer
+                $zones = @(Get-DnsServerZone -CimSession $dnsSession -ErrorAction Stop)
                 $dnsArchitectureSummary.QueriedDnsServers++
 
                 foreach ($zone in $zones) {
@@ -1606,7 +1609,7 @@ function Get-ADArchitectureAssessment {
                 }
 
                 try {
-                    $forwarder = Get-DnsServerForwarder -ComputerName $dnsServer -ErrorAction Stop
+                    $forwarder = Get-DnsServerForwarder -CimSession $dnsSession -ErrorAction Stop
                     foreach ($ipAddress in @($forwarder.IPAddress)) {
                         $null = $dnsForwarderRows.Add([pscustomobject]@{
                             DnsServer = $dnsServer
@@ -1623,6 +1626,9 @@ function Get-ADArchitectureAssessment {
             catch {
                 Add-CollectionWarning -Area 'DNS' -Message "Could not collect DNS zones from $dnsServer. $($_.Exception.Message)"
             }
+            finally {
+                if ($dnsSession) { Remove-CimSession -CimSession $dnsSession }
+            }
         }
 
         $dnsArchitectureSummary.TotalZones = (Get-ObjectCount $dnsZoneRows)
@@ -1633,7 +1639,7 @@ function Get-ADArchitectureAssessment {
         $dnsArchitectureSummary.NonSecureDynamicZones = @($dnsZoneRows | Where-Object { $_.DynamicUpdate -eq 'NonsecureAndSecure' }).Count
         $dnsArchitectureSummary.ForwarderCount = (Get-ObjectCount $dnsForwarderRows)
 
-        if (-not $dnsArchitectureSummary.DomainDnsZoneFound) {
+        if ($dnsArchitectureSummary.QueriedDnsServers -gt 0 -and -not $dnsArchitectureSummary.DomainDnsZoneFound) {
             Add-Finding -Severity 'High' -Area 'DNS' -ObjectName $domain.DNSRoot -Finding 'The domain DNS zone was not found as an AD-integrated zone on queried DNS servers.' -Evidence "Queried DNS servers: $($dnsDcCandidates -join ', ')." -Recommendation 'Validate DNS role placement and confirm the AD domain zone is hosted, AD-integrated, and replicated to the expected DNS servers.'
         }
     }

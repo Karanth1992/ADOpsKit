@@ -266,6 +266,9 @@ function Get-ADForestHealth {
             [string]$Width = '70px'
         )
         $style = "height:25px;width:$Width;border:1px solid #000;padding:6px;text-align:center;"
+        if ([string]::IsNullOrWhiteSpace([string]$Value)) {
+            return "<td style='${style}background-color:#D0D7DE;color:#000;'>Unknown</td>"
+        }
         $color = switch ($Value) {
             { $_ -in 'Success','Passed','Pass' } { 'background-color:#6BBF59;color:#000;' }
             'Warn'                               { 'background-color:#FFD966;color:#000;' }
@@ -276,12 +279,18 @@ function Get-ADForestHealth {
     }
 
     function New-MetricCell {
-        param($Value, [double]$WarnThreshold, [double]$DangerThreshold, [string]$Width = '70px')
+        param($Value, [double]$WarnThreshold, [double]$DangerThreshold, [string]$Width = '70px', [switch]$LowerIsWorse)
         $style = "height:25px;width:$Width;border:1px solid #000;padding:6px;text-align:center;"
+        if ([string]::IsNullOrWhiteSpace([string]$Value)) {
+            return "<td style='${style}background-color:#D0D7DE;color:#000;'>Unknown</td>"
+        }
         if ($Value -is [double] -or $Value -is [int]) {
-            $color = if     ($Value -le $WarnThreshold)   { 'background-color:#6BBF59;color:#000;' }
-                     elseif ($Value -le $DangerThreshold)  { 'background-color:#FFD966;color:#000;' }
-                     else                                  { 'background-color:#D9534F;color:#fff;' }
+            # Free space is bad when low; CPU, memory and uptime are bad when high.
+            $isOk   = if ($LowerIsWorse) { $Value -gt $WarnThreshold }   else { $Value -le $WarnThreshold }
+            $isWarn = if ($LowerIsWorse) { $Value -gt $DangerThreshold } else { $Value -le $DangerThreshold }
+            $color = if     ($isOk)   { 'background-color:#6BBF59;color:#000;' }
+                     elseif ($isWarn) { 'background-color:#FFD966;color:#000;' }
+                     else             { 'background-color:#D9534F;color:#fff;' }
             return "<td style='$style$color'>$Value</td>"
         }
         return "<td style='${style}background-color:#D9534F;color:#fff;'>$(ConvertTo-ADOKXmlEscaped ([string]$Value))</td>"
@@ -367,7 +376,7 @@ function Get-ADForestHealth {
             $row += New-StatusCell $dc.'DCDIAG: FSMO'
             $row += New-StatusCell $dc.'DCDIAG: NetLogons'
             $row += New-StatusCell $dc.'Replication'
-            $row += New-MetricCell $dc.'OS Free Space (GB)' -WarnThreshold 40  -DangerThreshold 20
+            $row += New-MetricCell $dc.'OS Free Space (GB)' -WarnThreshold 40  -DangerThreshold 20 -LowerIsWorse
             $row += New-MetricCell $dc.'CPU Usage (%)'      -WarnThreshold 75  -DangerThreshold 90
             $row += New-MetricCell $dc.'Memory Usage (%)'   -WarnThreshold 75  -DangerThreshold 90
             $row += New-MetricCell $dc.'Uptime (days)'      -WarnThreshold 30  -DangerThreshold 45

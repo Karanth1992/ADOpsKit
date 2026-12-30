@@ -1,0 +1,236 @@
+Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
+
+BeforeAll {
+    # Keep test runs out of the real C:\ADOpsKit\Logs.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+
+    # CI runners have no RSAT; stubs let Pester mock these commands there.
+    foreach ($name in 'Get-ADDomainController', 'Get-ADDomain', 'Get-ADForest', 'Get-ADComputer',
+        'Get-ADReplicationPartnerMetadata', 'Get-ADReplicationQueueOperation', 'Get-ADReplicationFailure',
+        'Get-ADReplicationSubnet', 'Get-ADReplicationSiteLink', 'Get-ADTrust') {
+        if (-not (Get-Command $name -ErrorAction SilentlyContinue)) {
+            Set-Item -Path "function:global:$name" -Value { param($Filter, $Identity, $Target, $Server, $Properties, $SearchBase, $Credential) }
+        }
+    }
+
+    function Get-SourceFunction {
+        # Returns the source of a function nested inside a module file.
+        param([string]$File, [string]$Name)
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path "$PSScriptRoot\..\Public" $File), [ref]$null, [ref]$null)
+        $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $Name }, $true).Extent.Text
+    }
+}
+
+Describe 'Invoke-ADOKWithTimeout' {
+    It 'returns at the timeout even when the call cannot be interrupted' {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $result = InModuleScope ADOpsKit {
+            Invoke-ADOKWithTimeout -TimeoutMs 500 -ScriptBlock { [System.Threading.Thread]::Sleep(8000) }
+        }
+        $result.TimedOut | Should -BeTrue
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 5
+    }
+}
+
+Describe 'Test-ADOKPendingReboot' {
+    BeforeEach { Mock -ModuleName ADOpsKit Write-Host { } }
+
+    It 'throws instead of answering false when access is denied' {
+        Mock -ModuleName ADOpsKit Invoke-CimMethod -RemoveParameterType CimSession { [pscustomobject]@{ ReturnValue = 5 } }
+        { InModuleScope ADOpsKit { Test-ADOKPendingReboot -CimSession 'fake' } } | Should -Throw '*Access denied*'
+    }
+
+    It 'throws when the remote call fails' {
+        Mock -ModuleName ADOpsKit Invoke-CimMethod -RemoveParameterType CimSession { throw 'RPC server unavailable' }
+        { InModuleScope ADOpsKit { Test-ADOKPendingReboot -CimSession 'fake' } } | Should -Throw '*RPC server*'
+    }
+
+    It 'returns false when the keys are absent' {
+        Mock -ModuleName ADOpsKit Invoke-CimMethod -RemoveParameterType CimSession { [pscustomobject]@{ ReturnValue = 2 } }
+        InModuleScope ADOpsKit { Test-ADOKPendingReboot -CimSession 'fake' } | Should -BeFalse
+    }
+}
+
+Describe 'Get-ADForestHealth colouring' {
+    BeforeAll {
+        Invoke-Expression (Get-SourceFunction 'Get-ADForestHealth.ps1' 'New-MetricCell')
+        Invoke-Expression (Get-SourceFunction 'Get-ADForestHealth.ps1' 'New-StatusCell')
+        function ConvertTo-ADOKXmlEscaped { param($Value) $Value }
+    }
+
+    It 'shows <Free> GB free as <Colour>' -TestCases @(
+        @{ Free = 5.0;   Colour = '#D9534F' }
+        @{ Free = 30.0;  Colour = '#FFD966' }
+        @{ Free = 200.0; Colour = '#6BBF59' }
+    ) {
+        New-MetricCell $Free -WarnThreshold 40 -DangerThreshold 20 -LowerIsWorse | Should -Match $Colour
+    }
+
+    It 'keeps high CPU red' {
+        New-MetricCell 95.0 -WarnThreshold 75 -DangerThreshold 90 | Should -Match '#D9534F'
+    }
+
+    It 'marks a missing result Unknown' {
+        New-MetricCell $null -WarnThreshold 75 -DangerThreshold 90 | Should -Match '>Unknown<'
+        New-StatusCell '' | Should -Match '>Unknown<'
+    }
+}
+
+Describe 'Test-ADDCDiagHealth alerting' {
+    BeforeEach {
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Start-Sleep { }
+        Mock -ModuleName ADOpsKit Get-ADDomain { [pscustomobject]@{ DNSRoot = 'contoso.com' } }
+        $script:run = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $script:common = @{
+            DomainController = 'DC01.test.local'
+            StateFilePath    = Join-Path $script:run 'state.json'
+            AlertLogPath     = Join-Path $script:run 'alerts.csv'
+            WarningAction    = 'SilentlyContinue'
+        }
+    }
+
+    It 'alerts when the health check itself fails' {
+        Mock -ModuleName ADOpsKit Test-Connection { throw 'boom' }
+        $result = Test-ADDCDiagHealth @common
+        $result.Status | Should -Be 'Unknown'
+        $result.Alerted | Should -BeTrue
+    }
+
+    It 'raises the alert again when the email could not be sent' {
+        Mock -ModuleName ADOpsKit Test-Connection { $false }
+        Mock -ModuleName ADOpsKit Send-MailMessage { throw 'SMTP down' }
+        $mail = @{ SmtpServer = 'smtp.contoso.com'; From = 'a@contoso.com'; To = 'b@contoso.com' }
+        (Test-ADDCDiagHealth @common @mail).Alerted | Should -BeTrue
+        (Test-ADDCDiagHealth @common @mail).Alerted | Should -BeTrue
+    }
+}
+
+Describe 'Get-InsecureLDAPBinds coverage' {
+    BeforeEach {
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Get-ADDomainController { [pscustomobject]@{ HostName = 'DC01.test.local' } }
+    }
+
+    It 'reports an error, not "none found", when no DC could be queried' {
+        Mock -ModuleName ADOpsKit Test-Connection { $false }
+        $err = $null
+        Get-InsecureLDAPBinds -OutputPath (Join-Path $TestDrive 'ldap') -ErrorVariable err -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
+        "$($err | Select-Object -First 1)" | Should -Match 'UNKNOWN'
+        Should -Invoke -ModuleName ADOpsKit Write-Host -Times 0 -ParameterFilter { "$Object" -match 'No insecure LDAP binds' }
+    }
+
+    It 'warns when a DC does not log event 2889' {
+        Mock -ModuleName ADOpsKit Test-Connection { $true }
+        Mock -ModuleName ADOpsKit Test-ADOKTcpPort { $true }
+        Mock -ModuleName ADOpsKit Get-ADOKLdapDiagnosticLevel { 0 }
+        Mock -ModuleName ADOpsKit Get-ADOKCimInstance { }
+        $warnings = $null
+        Get-InsecureLDAPBinds -OutputPath (Join-Path $TestDrive 'ldap') -WarningVariable warnings -WarningAction SilentlyContinue
+        "$warnings" | Should -Match 'incomplete'
+        Should -Invoke -ModuleName ADOpsKit Write-Host -Times 0 -ParameterFilter { "$Object" -match 'No insecure LDAP binds' }
+    }
+}
+
+Describe 'Get-DCDecommissionReadiness with every query failing' {
+    It 'still writes a report and marks the sections UNKNOWN' {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Test-Connection { $true }
+        Mock -ModuleName ADOpsKit Test-Path { $false } -ParameterFilter { "$LiteralPath" -like '\\*' }
+        Mock -ModuleName ADOpsKit New-ADOKDcomCimSession { throw 'access denied' }
+        Mock -ModuleName ADOpsKit Get-WinEvent { throw 'access denied' }
+        foreach ($command in 'Get-ADDomainController', 'Get-ADDomain', 'Get-ADForest', 'Get-ADReplicationPartnerMetadata',
+            'Get-ADReplicationSubnet', 'Get-ADReplicationSiteLink', 'Get-ADTrust') {
+            Mock -ModuleName ADOpsKit $command { throw 'access denied' }
+        }
+        $out = Join-Path $TestDrive 'decomm'
+        $result = Get-DCDecommissionReadiness -DCName 'DC01.invalid' -OutputPath $out -WarningAction SilentlyContinue
+        $result.DFSREvents.QueryFailed | Should -BeTrue
+        $report = Get-ChildItem -LiteralPath $out -Filter '*.html'
+        $report | Should -Not -BeNullOrEmpty
+        $html = Get-Content -LiteralPath $report.FullName -Raw
+        $html | Should -Match 'UNKNOWN - query failed'
+        $html | Should -Not -Match 'OK\s+.{1,3}\s*No roles held'
+    }
+}
+
+Describe 'Reboot safety' {
+    BeforeEach {
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Test-ADOKTcpPort { $true }
+        Mock -ModuleName ADOpsKit New-ADOKDcomCimSession {
+            New-CimSession -ComputerName $ComputerName -SessionOption (New-CimSessionOption -Protocol Dcom) -SkipTestConnection
+        }
+        Mock -ModuleName ADOpsKit Remove-CimSession { }
+    }
+
+    It 'does not reboot a host while the install it just triggered is running' {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Get-ADComputer { [pscustomobject]@{ Name = 'SRV01'; DNSHostName = 'SRV01.contoso.com' } }
+        Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { $true }
+        Mock -ModuleName ADOpsKit Get-CimInstance {
+            if ($ClassName -eq 'CCM_SoftwareUpdate') {
+                return New-CimInstance -ClassName 'CCM_SoftwareUpdate' -Namespace 'root/ccm/ClientSDK' -ClientOnly -Property @{
+                    ArticleID = '5050009'; EvaluationState = [uint32]1; ComplianceState = [uint32]0
+                }
+            }
+        }
+        Mock -ModuleName ADOpsKit Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0 } }
+
+        $result = Install-ADComputerUpdate -SearchBase 'OU=Servers,DC=contoso,DC=com' -KBId 'KB5050009' `
+            -OutputFolder (Join-Path $TestDrive 'i') -AllowReboot -Confirm:$false -WarningAction SilentlyContinue
+        $result.Status | Should -Be 'InstallTriggered'
+        $result.RebootAction | Should -Match 'Deferred'
+        Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 0 -ParameterFilter { $MethodName -eq 'Reboot' }
+    }
+
+    It 'reports Unknown, not NoRebootPending, when the reboot check fails' {
+        Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { throw 'access denied' }
+        Mock -ModuleName ADOpsKit Get-CimInstance { }
+        $result = Restart-ADComputerPendingReboot -ComputerName 'SRV01.contoso.com' -OutputFolder (Join-Path $TestDrive 'r') `
+            -Confirm:$false -WarningAction SilentlyContinue
+        $result.Status | Should -Be 'Unknown'
+    }
+}
+
+Describe 'Generated scheduled task script' {
+    BeforeAll {
+        Invoke-Expression (Get-SourceFunction 'Register-ADOpsKitScheduledTasks.ps1' 'ConvertTo-EscapedLiteral')
+        Invoke-Expression (Get-SourceFunction 'Register-ADOpsKitScheduledTasks.ps1' 'New-ADOpsKitTask')
+        Mock Get-ScheduledTask { }
+        Mock Register-ScheduledTask -RemoveParameterType Action, Trigger, Settings, Principal { }
+        Mock Write-Host { }
+
+        function Invoke-GeneratedTask {
+            param([string]$Command)
+            $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            New-ADOpsKitTask -TaskName 'T' -Description 'd' -ScriptBlock $Command -Account 'CONTOSO\svc$' -IsGmsa -BasePath $base -Trigger (New-ScheduledTaskTrigger -Daily -At '06:00')
+            $file = Join-Path $base 'Scripts\T.ps1'
+            (Get-Content -LiteralPath $file -Raw).Replace('Import-Module ADOpsKit -ErrorAction Stop', '') |
+                Set-Content -LiteralPath $file
+            $null = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file
+            $LASTEXITCODE
+        }
+    }
+
+    It 'exits 1 when the function reports a non-terminating error' {
+        Invoke-GeneratedTask "Write-Error 'query failed'" | Should -Be 1
+    }
+
+    It 'exits 0 on success' {
+        Invoke-GeneratedTask "'done'" | Should -Be 0
+    }
+}
+
+Describe 'Test-DCPortHealth UDP ports' {
+    It 'marks 137 and 138 NotTested' {
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Get-ADDomainController { [pscustomobject]@{ HostName = 'DC01.test.local'; Site = 'A' } }
+        Mock -ModuleName ADOpsKit Test-ADOKTcpPort { $true }
+        $csv = Join-Path $TestDrive 'ports.csv'
+        Test-DCPortHealth -ExportPath $csv
+        $rows = @(Import-Csv -LiteralPath $csv | Where-Object Status -eq 'NotTested')
+        ($rows.Port | Sort-Object) -join ',' | Should -Be '137,138'
+    }
+}

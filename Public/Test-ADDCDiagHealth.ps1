@@ -299,6 +299,7 @@ function Test-ADDCDiagHealth {
         $status       = 'Healthy'
         $failingTests = @()
 
+        try {
         # A single dropped ping/TCP attempt on an otherwise-healthy DC would
         # otherwise flip status to Unreachable and fire an alert immediately,
         # then another when it flips back - an alert storm on any flaky link.
@@ -329,8 +330,21 @@ function Test-ADDCDiagHealth {
                 $testResults  = ConvertFrom-ADOKDcDiagOutput -Lines $diag.Lines
                 $failingTests = @($testResults.GetEnumerator() | Where-Object { $_.Value -eq 'Failed' } | ForEach-Object { $_.Key })
                 $status       = if ($failingTests.Count -gt 0) { 'Failing' } else { 'Healthy' }
+                if (@($testResults.GetEnumerator()).Count -eq 0) {
+                    # Access denied, bad name or a broken dcdiag run: nothing was tested.
+                    $status       = 'Unknown'
+                    $failingTests = @('dcdiag returned no test results')
+                }
             }
         }
+        }
+        catch {
+            # Fall through to the alert logic: a check that cannot run must alert.
+            Write-ADOKWarning "Health check failed for DC '$dc': $($_.Exception.Message)"
+            $status       = 'Unknown'
+            $failingTests = @("Health check threw an exception: $($_.Exception.Message)")
+        }
+        Write-ADOKLog -Message "$dc status=$status $($failingTests -join '; ')"
 
         $prev         = $previousState[$dc]
         $prevStatus   = if ($prev) { [string]$prev.LastStatus } else { $null }
@@ -410,15 +424,6 @@ function Test-ADDCDiagHealth {
         })
       }
     }
-
-    # ============ PERSIST STATE ============
-
-    # Write to a temp file and rename into place - a rename on the same volume
-    # is atomic, so a process killed mid-write cannot leave a truncated/corrupt
-    # state file behind for the next run to trip over.
-    $stateTempPath = "$StateFilePath.tmp"
-    ($newState | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $stateTempPath -Encoding UTF8
-    Move-Item -LiteralPath $stateTempPath -Destination $StateFilePath -Force
 
     # ============ ALERT ============
 
@@ -514,6 +519,15 @@ $($rowsHtml -join "`n")
                 }
                 catch {
                     Write-ADOKWarning "Failed to send DC health alert email: $($_.Exception.Message). Alert was still logged to '$AlertLogPath'."
+                    # Keep the previous state so the next run raises this alert again.
+                    foreach ($item in $alertItems) {
+                        if ($previousState[$item.DomainController]) {
+                            $newState[$item.DomainController] = $previousState[$item.DomainController]
+                        }
+                        else {
+                            $newState.Remove($item.DomainController)
+                        }
+                    }
                 }
             }
         }
@@ -521,6 +535,15 @@ $($rowsHtml -join "`n")
             Write-ADOKWarning "No -SmtpServer configured - alert was logged to '$AlertLogPath' and the console only."
         }
     }
+
+    # ============ PERSIST STATE ============
+
+    # Write to a temp file and rename into place - a rename on the same volume
+    # is atomic, so a process killed mid-write cannot leave a truncated/corrupt
+    # state file behind for the next run to trip over.
+    $stateTempPath = "$StateFilePath.tmp"
+    ($newState | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $stateTempPath -Encoding UTF8
+    Move-Item -LiteralPath $stateTempPath -Destination $StateFilePath -Force
 
     return $results
     }
