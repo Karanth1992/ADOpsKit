@@ -292,6 +292,14 @@
         Write-Check "Logon Activity" "FAIL" $logonError
     }
 
+    # The query returns the newest 1000 events at most, which on a busy DC is far less than the scan window.
+    $logonNote = ''
+    if ($logonEvents.Count -ge 1000) {
+        $oldest = ($logonEvents | Measure-Object -Property TimeCreated -Minimum).Minimum
+        $logonNote = "Only the newest $($logonEvents.Count) events were read, so counts cover $($oldest.ToString('yyyy-MM-dd HH:mm')) onwards, not the last $DaysBack days."
+        Write-Check "Logon Activity truncated" "WARN" $logonNote
+    }
+
     $logonSummary = $logonEvents | Group-Object Id | Sort-Object Count -Descending |
         Select-Object @{N="EventId";E={$_.Name}},
                       @{N="Description";E={
@@ -735,6 +743,7 @@
     $(ConvertTo-HtmlTable -Data $Results["ReplicationPartners"] -Title "")
 
     <h2>4. Logon Activity Summary</h2>
+    <p class="warn">$(ConvertTo-ADOKXmlEscaped $logonNote)</p>
     $(ConvertTo-HtmlTable -Data $Results["LogonActivity"] -Title "")
 
     <h2>4b. Top Kerberos Accounts (TGT Requests)</h2>
