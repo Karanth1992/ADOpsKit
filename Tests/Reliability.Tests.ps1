@@ -268,3 +268,30 @@ Describe 'dcdiag event-log tests that could not run' {
         $parsed['Replications'] | Should -Be 'Failed'
     }
 }
+
+Describe 'Get-DCDecommissionReadiness logon activity' {
+    It 'reads each event type separately and says which one hit the limit' {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Write-Host { }
+        Mock -ModuleName ADOpsKit Test-Connection { $true }
+        Mock -ModuleName ADOpsKit Test-Path { $false } -ParameterFilter { "$LiteralPath" -like '\\*' }
+        Mock -ModuleName ADOpsKit New-ADOKDcomCimSession { throw 'not under test' }
+        foreach ($command in 'Get-ADDomainController', 'Get-ADDomain', 'Get-ADForest', 'Get-ADReplicationPartnerMetadata',
+            'Get-ADReplicationSubnet', 'Get-ADReplicationSiteLink', 'Get-ADTrust') {
+            Mock -ModuleName ADOpsKit $command { throw 'not under test' }
+        }
+        Mock -ModuleName ADOpsKit Get-WinEvent {
+            $id = [int]@($FilterHashtable.Id)[0]
+            $count = @{ 4624 = 1000; 4776 = 3 }[$id]
+            foreach ($i in 1..[int]$count) {
+                if ($count) { [pscustomobject]@{ Id = $id; TimeCreated = (Get-Date).AddMinutes(-$i); Message = 'x' } }
+            }
+        }
+        $result = Get-DCDecommissionReadiness -DCName 'DC01.invalid' -OutputPath (Join-Path $TestDrive 'logons') -WarningAction SilentlyContinue
+        $ntlm = $result.LogonActivity | Where-Object EventId -eq '4776'
+        $logons = $result.LogonActivity | Where-Object EventId -eq '4624'
+        $ntlm.Count | Should -Be 3
+        $logons.Count | Should -Be 1000
+        $logons.CoversSince | Should -Not -Be $ntlm.CoversSince
+    }
+}

@@ -36,7 +36,7 @@ Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1.
 - Per-check timeouts did not return until the hung call did.
 - `Get-ADArchitectureAssessment` collected DNS over WinRM and raised a false finding when it failed.
 - `Get-AccountLockoutReport` could report no lockouts when the query failed.
-- `Get-DCDecommissionReadiness` presented logon counts as covering the whole scan window when only the newest 1000 events were read.
+- `Get-DCDecommissionReadiness` read only the newest 1000 logon events across all types, so ordinary logons crowded out the rest and the counts covered far less than the scan window. It now reads up to 1000 per type and shows the date each count starts from.
 
 ### [1.7.0] – 2026-12-19
 

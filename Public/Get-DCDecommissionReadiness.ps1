@@ -281,22 +281,31 @@
 
     # 4606/4624 = Logon; 4768 = Kerberos TGT; 4769 = Kerberos TGS; 4776 = NTLM
     $logonEventIds = @(4624, 4625, 4648, 4768, 4769, 4776)
+    # One query per event type: a single combined query returns only the newest
+    # events overall, so ordinary logons (4624) crowd out everything else.
+    $maxPerType  = 1000
     $logonEvents = @()
+    $cappedSince = @{}
     $logonError  = $null
     try {
-        $logonEvents = @(Get-EventsRemotely -ComputerName $DCName -LogName "Security" `
-                            -EventIds $logonEventIds -After $Since -MaxResults 1000)
+        $logonEvents = @(foreach ($eventId in $logonEventIds) {
+            $batch = @(Get-EventsRemotely -ComputerName $DCName -LogName "Security" `
+                            -EventIds $eventId -After $Since -MaxResults $maxPerType)
+            if ($batch.Count -ge $maxPerType) {
+                $cappedSince[[string]$eventId] = ($batch | Measure-Object -Property TimeCreated -Minimum).Minimum.ToString('yyyy-MM-dd HH:mm')
+            }
+            $batch
+        })
     }
     catch {
         $logonError = $_.Exception.Message
         Write-Check "Logon Activity" "FAIL" $logonError
     }
 
-    # The query returns the newest 1000 events at most, which on a busy DC is far less than the scan window.
     $logonNote = ''
-    if ($logonEvents.Count -ge 1000) {
-        $oldest = ($logonEvents | Measure-Object -Property TimeCreated -Minimum).Minimum
-        $logonNote = "Only the newest $($logonEvents.Count) events were read, so counts cover $($oldest.ToString('yyyy-MM-dd HH:mm')) onwards, not the last $DaysBack days."
+    if ($cappedSince.Count -gt 0) {
+        $types = ($cappedSince.Keys | Sort-Object) -join ', '
+        $logonNote = "Only the newest $maxPerType events per type are read. Event(s) $types reached that limit, so their counts start at CoversSince, not $DaysBack days ago."
         Write-Check "Logon Activity truncated" "WARN" $logonNote
     }
 
@@ -313,7 +322,8 @@
                               default { "Unknown" }
                           }
                       }},
-                      Count
+                      Count,
+                      @{N="CoversSince";E={ if ($cappedSince.ContainsKey($_.Name)) { $cappedSince[$_.Name] } else { $Since.ToString('yyyy-MM-dd HH:mm') } }}
 
     $logonSummary | ForEach-Object {
         $status = if ($_.Count -gt 100) { "WARN" } else { "INFO" }
