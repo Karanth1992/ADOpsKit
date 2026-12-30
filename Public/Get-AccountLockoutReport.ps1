@@ -53,6 +53,8 @@ function Get-AccountLockoutReport {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-AccountLockoutReport' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # -NoTypeInformation only on 5.1: PowerShell 7 never writes type info and
     # 7.7+ warns that the switch is obsolete.
@@ -96,7 +98,7 @@ function Get-AccountLockoutReport {
         }
         catch {
             Write-ProgressInfo "Failed to send email: $_" -Color Red
-            Write-Warning "Failed to send account lockout report email to '$To': $($_.Exception.Message)"
+            Write-ADOKWarning "Failed to send account lockout report email to '$To': $($_.Exception.Message)"
         }
     }
 
@@ -157,7 +159,7 @@ function Get-AccountLockoutReport {
         }
         catch {
             Write-ProgressInfo "Error processing $user : $_" -Color Red
-            Write-Warning "Error querying lockout source events for '$user': $($_.Exception.Message)"
+            Write-ADOKWarning "Error querying lockout source events for '$user': $($_.Exception.Message)"
         }
 
         $pass++
@@ -200,7 +202,7 @@ tr:nth-child(even) td { background:#f8f8fc; }
     }
     catch {
         Write-ProgressInfo "Error generating HTML report: $_" -Color Red
-        Write-Warning "Error generating account lockout HTML report: $($_.Exception.Message)"
+        Write-ADOKWarning "Error generating account lockout HTML report: $($_.Exception.Message)"
     }
 
     # ============ COPY TO SHARED PATH ============
@@ -231,7 +233,7 @@ tr:nth-child(even) td { background:#f8f8fc; }
                 }
                 catch {
                     Write-ProgressInfo "Failed to copy $($copyPair.Source) to $($copyPair.Destination): $($_.Exception.Message)" -Color Red
-                    Write-Warning "Failed to copy '$($copyPair.Source)' to '$($copyPair.Destination)': $($_.Exception.Message)"
+                    Write-ADOKWarning "Failed to copy '$($copyPair.Source)' to '$($copyPair.Destination)': $($_.Exception.Message)"
                     $copyFailures.Add($copyPair.Destination)
                 }
             }
@@ -239,7 +241,7 @@ tr:nth-child(even) td { background:#f8f8fc; }
 
         if ($copyFailures.Count -gt 0) {
             Write-ProgressInfo "Reports partially written to $SharedPath - $($copyFailures.Count) file(s) failed to copy, see above." -Color Red
-            Write-Warning "Account lockout reports partially written to '$SharedPath' - $($copyFailures.Count) file(s) failed to copy: $($copyFailures -join ', ')"
+            Write-ADOKWarning "Account lockout reports partially written to '$SharedPath' - $($copyFailures.Count) file(s) failed to copy: $($copyFailures -join ', ')"
         }
         else {
             Write-ProgressInfo "Reports written to $SharedPath" -Color Green
@@ -262,4 +264,7 @@ tr:nth-child(even) td { background:#f8f8fc; }
     #     -Body $emailBody -Attachments @($fileLockList, $fileLockCsvTemp, $fileLockHtml) `
     #     -SmtpServer $emailSmtp
     Write-ProgressInfo "Complete. Duration: $duration minutes." -Color Green
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

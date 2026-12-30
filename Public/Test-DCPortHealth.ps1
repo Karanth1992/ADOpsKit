@@ -70,6 +70,8 @@ function Test-DCPortHealth {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Test-DCPortHealth' -BoundParameters $PSBoundParameters
+    try {
 
     # ============ PORT DEFINITIONS ============
 
@@ -94,6 +96,7 @@ function Test-DCPortHealth {
     # Fail instead of reporting "All ports open" when nothing was tested.
     $domainControllers = @(Get-ADDomainController -Filter * -ErrorAction Stop)
     if ($domainControllers.Count -eq 0) {
+        Write-ADOKLog -Level ERROR -Message "No domain controllers were returned by Get-ADDomainController, so no ports were tested."
         Write-Error "No domain controllers were returned by Get-ADDomainController, so no ports were tested."
         return
     }
@@ -152,7 +155,11 @@ function Test-DCPortHealth {
             Write-Host "Full results exported to $ExportPath" -ForegroundColor Green
         }
         catch {
+            Write-ADOKLog -Level ERROR -Message "Failed to export results to '$ExportPath': $($_.Exception.Message)"
             Write-Error "Failed to export results to '$ExportPath': $($_.Exception.Message)"
         }
     }
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

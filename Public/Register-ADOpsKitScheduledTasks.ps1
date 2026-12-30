@@ -98,6 +98,8 @@ function Register-ADOpsKitScheduledTasks {
     #Requires -RunAsAdministrator
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Register-ADOpsKitScheduledTasks' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
     $ErrorActionPreference = 'Stop'
 
     # --- helpers ---
@@ -285,7 +287,7 @@ namespace ADOpsKitInternal {
             Import-Module ActiveDirectory -ErrorAction Stop -Verbose:$false
             return [bool](Test-ADServiceAccount -Identity $name -ErrorAction Stop)
         } catch {
-            Write-Warning "Could not verify gMSA '$Account': $($_.Exception.Message)"
+            Write-ADOKWarning "Could not verify gMSA '$Account': $($_.Exception.Message)"
             return $null
         }
     }
@@ -314,7 +316,7 @@ namespace ADOpsKitInternal {
             Set-Acl -LiteralPath $Path -AclObject $acl
             Write-Host "  [OK] Restricted permissions on $Path (SYSTEM, Administrators, $Account)" -ForegroundColor Green
         } catch {
-            Write-Warning "Could not restrict permissions on '$Path': $($_.Exception.Message). Task scripts may contain SMTP credentials - restrict access manually."
+            Write-ADOKWarning "Could not restrict permissions on '$Path': $($_.Exception.Message). Task scripts may contain SMTP credentials - restrict access manually."
         }
     }
 
@@ -608,7 +610,7 @@ exit `$exitCode
                     }
                 }
                 'Unknown' {
-                    Write-Warning "Could not validate credentials: $($check.Message)"
+                    Write-ADOKWarning "Could not validate credentials: $($check.Message)"
                     if ((Read-Host "  Continue anyway? (Y/N)") -match '^[Yy]') {
                         Write-Host "  [SKIP] Proceeding with unvalidated credentials." -ForegroundColor Yellow
                         $credentialsOk = $true
@@ -648,7 +650,7 @@ exit `$exitCode
         foreach ($t in $cfgTasks) {
             $name = [string](Get-ConfigProp $t 'Name' '')
             if ($allFunctions -notcontains $name) {
-                Write-Warning "Skipping unknown function in config: '$name'"
+                Write-ADOKWarning "Skipping unknown function in config: '$name'"
                 continue
             }
             $freq = [string](Get-ConfigProp $t 'Frequency' 'Daily')
@@ -661,7 +663,7 @@ exit `$exitCode
             if (-not [datetime]::TryParseExact($timeStr, [string[]]@('HH:mm', 'H:mm'),
                     [System.Globalization.CultureInfo]::InvariantCulture,
                     [System.Globalization.DateTimeStyles]::None, [ref]$parsedTime)) {
-                Write-Warning "Invalid time '$timeStr' for $name in config - using 06:00."
+                Write-ADOKWarning "Invalid time '$timeStr' for $name in config - using 06:00."
                 $timeStr = '06:00'
             }
             $trigger = if ($freq -eq 'Weekly') {
@@ -706,7 +708,7 @@ exit `$exitCode
             }
         }
         if ($taskConfigs.Count -eq 0) {
-            Write-Warning "No valid tasks found in config file - nothing to register."
+            Write-ADOKWarning "No valid tasks found in config file - nothing to register."
             return
         }
     } else {
@@ -907,7 +909,7 @@ exit `$exitCode
             }
             $configExport | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configFile -Encoding UTF8
         } catch {
-            Write-Warning "Could not save config file '$configFile': $($_.Exception.Message)"
+            Write-ADOKWarning "Could not save config file '$configFile': $($_.Exception.Message)"
         }
     }
 
@@ -941,4 +943,7 @@ exit `$exitCode
     Write-Host ""
     Write-Host "  Test a task immediately:"
     Write-Host "    Start-ScheduledTask -TaskPath '\ADOpsKit\' -TaskName 'Test-DCPortHealth'" -ForegroundColor DarkGray
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

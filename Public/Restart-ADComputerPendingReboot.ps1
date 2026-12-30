@@ -145,6 +145,8 @@ function Restart-ADComputerPendingReboot {
     }
 
     end {
+        $null = Start-ADOKLog -FunctionName 'Restart-ADComputerPendingReboot' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+        try {
         # ============ TARGET DISCOVERY ============
 
         if ($PSCmdlet.ParameterSetName -eq 'ByOU') {
@@ -162,6 +164,7 @@ function Restart-ADComputerPendingReboot {
                 Sort-Object Name)
 
             if ($adComputers.Count -eq 0) {
+                Write-ADOKLog -Level ERROR -Message "No computers were found in OU '$SearchBase'. No restarts were performed."
                 Write-Error "No computers were found in OU '$SearchBase'. No restarts were performed."
                 return
             }
@@ -174,6 +177,7 @@ function Restart-ADComputerPendingReboot {
 
         $targets = @($collectedTargets | Select-Object -Unique)
         if ($targets.Count -eq 0) {
+            Write-ADOKLog -Level ERROR -Message 'No target computers were provided. No restarts were performed.'
             Write-Error 'No target computers were provided. No restarts were performed.'
             return
         }
@@ -274,7 +278,7 @@ function Restart-ADComputerPendingReboot {
                     Write-ADOKWarn "$targetName : Reboot call returned $($rebootResult.ReturnValue)"
                     $results.Add([PSCustomObject]$record)
                     if (-not $ContinueOnFailure) {
-                        Write-Warning "Halting rolling reboot after failure on '$targetName'. Pass -ContinueOnFailure to proceed past failures."
+                        Write-ADOKWarning "Halting rolling reboot after failure on '$targetName'. Pass -ContinueOnFailure to proceed past failures."
                         $halted = $true
                         break
                     }
@@ -290,7 +294,7 @@ function Restart-ADComputerPendingReboot {
                 Write-ADOKWarn "$targetName : Error - $($_.Exception.Message)"
                 $results.Add([PSCustomObject]$record)
                 if (-not $ContinueOnFailure) {
-                    Write-Warning "Halting rolling reboot after error on '$targetName'. Pass -ContinueOnFailure to proceed past failures."
+                    Write-ADOKWarning "Halting rolling reboot after error on '$targetName'. Pass -ContinueOnFailure to proceed past failures."
                     $halted = $true
                     break
                 }
@@ -383,7 +387,7 @@ function Restart-ADComputerPendingReboot {
             $results.Add([PSCustomObject]$record)
 
             if ($record.Status -in @('RecoveryTimeout', 'RecoveredWithServiceIssues') -and -not $ContinueOnFailure) {
-                Write-Warning "Halting rolling reboot after '$($record.Status)' on '$targetName'. Pass -ContinueOnFailure to proceed past failures."
+                Write-ADOKWarning "Halting rolling reboot after '$($record.Status)' on '$targetName'. Pass -ContinueOnFailure to proceed past failures."
                 $halted = $true
                 break
             }
@@ -404,6 +408,7 @@ function Restart-ADComputerPendingReboot {
                     Write-ADOKOk "Restart log exported to: $exportPath"
                 }
                 catch {
+                    Write-ADOKLog -Level ERROR -Message "Failed to export restart log to '$exportPath': $($_.Exception.Message)"
                     Write-Error "Failed to export restart log to '$exportPath': $($_.Exception.Message)"
                 }
             }
@@ -422,5 +427,8 @@ function Restart-ADComputerPendingReboot {
         Write-Host "  Issues / Offline     : $issueCount" -ForegroundColor $(if ($issueCount -gt 0) { 'Yellow' } else { 'Green' })
 
         return $results
+        }
+        catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+        finally { Stop-ADOKLog }
     }
 }

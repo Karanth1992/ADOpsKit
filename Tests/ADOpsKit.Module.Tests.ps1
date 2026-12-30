@@ -1,5 +1,10 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
+BeforeAll {
+    # Keep test runs out of the real C:\ADOpsKit\Logs.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+}
+
 # Sourced from the manifest rather than hardcoded so this suite cannot go
 # stale when a function is added to FunctionsToExport.
 $manifestData = Import-PowerShellDataFile "$PSScriptRoot\..\ADOpsKit.psd1"

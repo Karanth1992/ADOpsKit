@@ -57,6 +57,8 @@ function Get-ADReplicationTopologyDiagram {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADReplicationTopologyDiagram' -BoundParameters $PSBoundParameters
+    try {
     $ErrorActionPreference = 'Stop'
 
     #region -- verify repadmin is available ---------------------------------------
@@ -837,4 +839,7 @@ $svgDiagram
     Write-Host "  Output: $outputFile" -ForegroundColor Green
 
     #endregion
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

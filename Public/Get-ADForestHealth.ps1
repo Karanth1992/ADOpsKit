@@ -70,6 +70,8 @@ function Get-ADForestHealth {
     # ============ CONFIGURATION ============
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADForestHealth' -BoundParameters $PSBoundParameters
+    try {
     $now              = Get-Date
     $reportTime       = $now
     $allDomains       = (Get-ADForest).Domains
@@ -250,7 +252,7 @@ function Get-ADForestHealth {
             $perDomainResults[$domain] = & $domainHealthScriptBlock -DomainName $domain
         }
         catch {
-            Write-Warning "Failed to collect health data for domain '$domain': $($_.Exception.Message)"
+            Write-ADOKWarning "Failed to collect health data for domain '$domain': $($_.Exception.Message)"
             $perDomainResults[$domain] = @()
             $failedDomains.Add($domain)
         }
@@ -382,10 +384,14 @@ function Get-ADForestHealth {
 
     if (-not (Test-Path -LiteralPath $OutputFolder)) { New-Item -Path $OutputFolder -ItemType Directory -Force | Out-Null }
     $htmlBody | Out-File -LiteralPath $outFile -Encoding UTF8
+    Write-ADOKLog -Message "Report written to: $outFile"
     Write-Host "Report written to: $outFile" -ForegroundColor Green
 
     # ========== EMAIL (uncomment to enable) ==========
     # Send-MailMessage @smtpSettings -Body $htmlBody -BodyAsHtml `
     #     -Encoding ([System.Text.Encoding]::UTF8) -ErrorAction Stop
     # Write-Host "Email sent successfully." -ForegroundColor Green
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

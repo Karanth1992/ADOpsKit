@@ -110,6 +110,8 @@ function Install-ADComputerUpdate {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Install-ADComputerUpdate' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # ============ CONFIGURATION & INPUT NORMALIZATION ============
 
@@ -139,6 +141,7 @@ function Install-ADComputerUpdate {
         Sort-Object Name)
 
     if ($computers.Count -eq 0) {
+        Write-ADOKLog -Level ERROR -Message "No computers were found in OU '$SearchBase'. No update actions were performed."
         Write-Error "No computers were found in OU '$SearchBase'. No update actions were performed."
         return
     }
@@ -330,6 +333,7 @@ function Install-ADComputerUpdate {
                 Write-ADOKOk "Remediation log exported to: $exportPath"
             }
             catch {
+                Write-ADOKLog -Level ERROR -Message "Failed to export remediation log to '$exportPath': $($_.Exception.Message)"
                 Write-Error "Failed to export remediation log to '$exportPath': $($_.Exception.Message)"
             }
         }
@@ -350,4 +354,7 @@ function Install-ADComputerUpdate {
     Write-Host "  Offline/Unavailable  : $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { 'Yellow' } else { 'Green' })
 
     return $results
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

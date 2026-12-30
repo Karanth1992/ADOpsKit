@@ -57,6 +57,8 @@ function Get-InsecureLDAPBinds {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-InsecureLDAPBinds' -BoundParameters $PSBoundParameters
+    try {
     $dateString = Get-Date -Format "yyyy-MM-dd"
     $since      = (Get-Date).AddHours(-$Hours)
 
@@ -72,12 +74,12 @@ function Get-InsecureLDAPBinds {
         Write-Host "Checking connectivity to $ComputerName..."
 
         if (-not (Test-Connection -ComputerName $ComputerName -Count 1 -Quiet -ErrorAction SilentlyContinue)) {
-            Write-Warning "$ComputerName is not responding to ping. Skipping."
+            Write-ADOKWarning "$ComputerName is not responding to ping. Skipping."
             continue
         }
 
         if (-not (Test-ADOKTcpPort -ComputerName $ComputerName -Port 135 -TimeoutSeconds 15)) {
-            Write-Warning "Cannot connect to RPC port 135 on $ComputerName. Skipping."
+            Write-ADOKWarning "Cannot connect to RPC port 135 on $ComputerName. Skipping."
             continue
         }
 
@@ -92,14 +94,14 @@ function Get-InsecureLDAPBinds {
             $FilteredEvents = @($Events | Where-Object { $_.TimeGenerated -ge $since })
         }
         catch {
-            Write-Warning "WMI query failed for $ComputerName : $_"
+            Write-ADOKWarning "WMI query failed for $ComputerName : $_"
             continue
         }
 
         foreach ($LdapEvent in $FilteredEvents) {
           try {
             if (-not $LdapEvent.InsertionStrings -or $LdapEvent.InsertionStrings.Count -lt 3) {
-                Write-Warning "Event on $ComputerName has fewer than 3 InsertionStrings (unexpected format) - skipping."
+                Write-ADOKWarning "Event on $ComputerName has fewer than 3 InsertionStrings (unexpected format) - skipping."
                 continue
             }
 
@@ -154,7 +156,7 @@ function Get-InsecureLDAPBinds {
             })
           }
           catch {
-            Write-Warning "Failed to process an insecure LDAP bind event on $ComputerName : $($_.Exception.Message)"
+            Write-ADOKWarning "Failed to process an insecure LDAP bind event on $ComputerName : $($_.Exception.Message)"
           }
         }
 
@@ -167,9 +169,13 @@ function Get-InsecureLDAPBinds {
         # -NoTypeInformation only on 5.1; PowerShell 7.7+ warns it is obsolete.
         $csvTypeInfo = if ($PSVersionTable.PSVersion.Major -lt 6) { @{ NoTypeInformation = $true } } else { @{} }
         $AllInsecureLDAPBinds | Export-Csv @csvTypeInfo -LiteralPath $outputFile
+        Write-ADOKLog -Message "$($AllInsecureLDAPBinds.Count) record(s) saved to $outputFile"
         Write-Host "$($AllInsecureLDAPBinds.Count) record(s) saved to $outputFile"
     }
     else {
         Write-Host "No insecure LDAP binds found in the last $Hours hours."
     }
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

@@ -46,6 +46,8 @@ function Enable-DCPerformanceBaseline {
     param()
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Enable-DCPerformanceBaseline' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
     $ResultWaitSeconds = 30
     $remoteLogFolder = 'C:\PerfLogs\DC_Baseline'
     $remoteScriptPath = "$remoteLogFolder\Deploy-Baseline.ps1"
@@ -140,7 +142,7 @@ finally {
                 if ($cimSession) { Remove-CimSession -CimSession $cimSession }
             }
             if ($launch.ReturnValue -ne 0) {
-                Write-Warning "  [WARN] Could not launch deployment process on $DC (WMI ReturnValue: $($launch.ReturnValue))"
+                Write-ADOKWarning "  [WARN] Could not launch deployment process on $DC (WMI ReturnValue: $($launch.ReturnValue))"
                 continue
             }
 
@@ -152,14 +154,14 @@ finally {
             }
 
             if (-not (Test-Path -LiteralPath $uncResultPath)) {
-                Write-Warning "  [WARN] Timed out after $ResultWaitSeconds second(s) waiting for deployment result from $DC"
+                Write-ADOKWarning "  [WARN] Timed out after $ResultWaitSeconds second(s) waiting for deployment result from $DC"
                 continue
             }
 
             $deployResult = Get-Content -LiteralPath $uncResultPath -Raw | ConvertFrom-Json
 
             if ($deployResult.Error) {
-                Write-Warning "  [WARN] Deployment script reported an error on $DC : $($deployResult.Error)"
+                Write-ADOKWarning "  [WARN] Deployment script reported an error on $DC : $($deployResult.Error)"
                 continue
             }
 
@@ -167,20 +169,24 @@ finally {
                 Write-Host "  [OK] Data Collector Set created on $DC"
             }
             else {
-                Write-Warning "  [WARN] logman create exited $($deployResult.CollectorCreateExitCode) on $DC : $($deployResult.CollectorCreateOutput)"
+                Write-ADOKWarning "  [WARN] logman create exited $($deployResult.CollectorCreateExitCode) on $DC : $($deployResult.CollectorCreateOutput)"
             }
 
             if ($deployResult.CollectorStartExitCode -eq 0) {
                 Write-Host "  [OK] Data Collector Set started on $DC"
             }
             else {
-                Write-Warning "  [WARN] logman start exited $($deployResult.CollectorStartExitCode) on $DC : $($deployResult.CollectorStartOutput)"
+                Write-ADOKWarning "  [WARN] logman start exited $($deployResult.CollectorStartExitCode) on $DC : $($deployResult.CollectorStartOutput)"
             }
         }
         catch {
+            Write-ADOKLog -Level ERROR -Message "Failed to contact $DC : $_"
             Write-Error "Failed to contact $DC : $_"
         }
     }
 
     Write-Host "`nDone. Review warnings above for any DCs that need attention." -ForegroundColor Cyan
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

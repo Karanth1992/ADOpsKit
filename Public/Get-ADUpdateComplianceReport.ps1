@@ -136,6 +136,8 @@ function Get-ADUpdateComplianceReport {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-ADUpdateComplianceReport' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # ============ CONFIGURATION & INPUT PROMPTING ============
 
@@ -203,6 +205,7 @@ function Get-ADUpdateComplianceReport {
         Sort-Object Name)
 
     if ($computers.Count -eq 0) {
+        Write-ADOKLog -Level ERROR -Message "No computers were found in OU '$SearchBase'. Compliance report was not generated."
         Write-Error "No computers were found in OU '$SearchBase'. Compliance report was not generated."
         return
     }
@@ -551,7 +554,7 @@ function Get-ADUpdateComplianceReport {
                 Write-ADOKOk "Email report sent to: $($cleanTo -join ', ')"
             }
             catch {
-                Write-Warning "Failed to send update compliance email: $($_.Exception.Message). Local reports were still saved to '$OutputFolder'."
+                Write-ADOKWarning "Failed to send update compliance email: $($_.Exception.Message). Local reports were still saved to '$OutputFolder'."
             }
         }
     }
@@ -560,4 +563,7 @@ function Get-ADUpdateComplianceReport {
     }
 
     return $sortedResults
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

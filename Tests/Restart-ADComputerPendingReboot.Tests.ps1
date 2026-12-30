@@ -1,5 +1,10 @@
 Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 
+BeforeAll {
+    # Keep test runs out of the real C:\ADOpsKit\Logs.
+    $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+}
+
 Describe "Restart-ADComputerPendingReboot" {
 
     Context "Function shape and parameter defaults" {

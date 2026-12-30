@@ -177,6 +177,7 @@ function Write-ADOKStep {
     #>
     param([string]$M)
     Set-StrictMode -Version Latest
+    Write-ADOKLog -Message $M
     Write-Host "  [*] $M" -ForegroundColor Cyan
 }
 
@@ -189,6 +190,7 @@ function Write-ADOKOk {
     #>
     param([string]$M)
     Set-StrictMode -Version Latest
+    Write-ADOKLog -Message $M
     Write-Host "  [+] $M" -ForegroundColor Green
 }
 
@@ -201,6 +203,7 @@ function Write-ADOKWarn {
     #>
     param([string]$M)
     Set-StrictMode -Version Latest
+    Write-ADOKLog -Level WARN -Message $M
     Write-Host "  [!] $M" -ForegroundColor Yellow
 }
 
@@ -625,4 +628,170 @@ function Test-ADOKPendingReboot {
     }
 
     return $false
+}
+
+# ---------------------------------------------------------------------------
+# Operational logging (all public functions)
+# Log folder : $env:ADOPSKIT_LOG_PATH, default C:\ADOpsKit\Logs
+# Retention  : $env:ADOPSKIT_LOG_RETENTION_DAYS, default 30 (0 keeps all)
+# Files      : <FunctionName>_yyyyMMdd.log
+# Writes go through .NET file APIs, so -WhatIf does not suppress them; entries
+# from a dry run are marked [WhatIf]. Logging never stops the calling function.
+# ---------------------------------------------------------------------------
+
+# Contexts of the public functions currently running (innermost last).
+$script:ADOKLogStack = New-Object System.Collections.ArrayList
+
+function Get-ADOKLogFolder {
+    <#
+    .SYNOPSIS
+        Returns the folder operational logs are written to.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    Set-StrictMode -Version Latest
+    if ($env:ADOPSKIT_LOG_PATH) { return $env:ADOPSKIT_LOG_PATH }
+    'C:\ADOpsKit\Logs'
+}
+
+function Start-ADOKLog {
+    <#
+    .SYNOPSIS
+        Opens the log context for a public function and records the start entry.
+    .NOTES
+        Internal ADOpsKit helper. Not exported. Every call needs a matching
+        Stop-ADOKLog in a finally block.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FunctionName,
+
+        [System.Collections.IDictionary]$BoundParameters = @{},
+
+        [bool]$IsWhatIf = $false
+    )
+    Set-StrictMode -Version Latest
+
+    $context = [pscustomobject]@{
+        FunctionName = $FunctionName
+        RunId        = [guid]::NewGuid().ToString('N').Substring(0, 8)
+        Started      = Get-Date
+        IsWhatIf     = $IsWhatIf
+        Failed       = $false
+        WriteWarned  = $false
+    }
+    [void]$script:ADOKLogStack.Add($context)
+
+    # Secrets must never reach the log.
+    $pairs = foreach ($key in @($BoundParameters.Keys)) {
+        $value = $BoundParameters[$key]
+        if ($key -match 'Password|Credential|Webhook|Secret' -or
+            $value -is [System.Security.SecureString] -or
+            $value -is [System.Management.Automation.PSCredential]) {
+            "$key=***"
+        }
+        else {
+            "$key=$(@($value) -join ',')"
+        }
+    }
+    Write-ADOKLog -Message ("START user={0}\{1} host={2} ps={3} {4}" -f $env:USERDOMAIN, $env:USERNAME, $env:COMPUTERNAME, $PSVersionTable.PSVersion, ($pairs -join ' '))
+
+    # Retention: only this function's own dated log files.
+    $days = 30
+    if ($env:ADOPSKIT_LOG_RETENTION_DAYS -match '^\d{1,4}$') { $days = [int]$env:ADOPSKIT_LOG_RETENTION_DAYS }
+    if ($days -gt 0) {
+        try {
+            $folder = Get-ADOKLogFolder
+            if ([System.IO.Directory]::Exists($folder)) {
+                $cutoff = (Get-Date).AddDays(-$days)
+                foreach ($file in [System.IO.Directory]::GetFiles($folder, "${FunctionName}_*.log")) {
+                    if ([System.IO.File]::GetLastWriteTime($file) -lt $cutoff) { [System.IO.File]::Delete($file) }
+                }
+            }
+        }
+        catch {
+            Write-Verbose "ADOpsKit log retention failed: $($_.Exception.Message)"
+        }
+    }
+}
+
+function Write-ADOKLog {
+    <#
+    .SYNOPSIS
+        Appends one entry to the current function's log file. Emits nothing.
+    .NOTES
+        Internal ADOpsKit helper. Not exported. A no-op outside a
+        Start-ADOKLog / Stop-ADOKLog pair.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$Message,
+
+        [ValidateSet('INFO', 'WARN', 'ERROR')]
+        [string]$Level = 'INFO'
+    )
+    Set-StrictMode -Version Latest
+    if ($script:ADOKLogStack.Count -eq 0) { return }
+    $context = $script:ADOKLogStack[$script:ADOKLogStack.Count - 1]
+    if ($Level -eq 'ERROR') { $context.Failed = $true }
+
+    $line = '{0} [{1}] [{2}] {3}{4}{5}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $context.RunId,
+        $(if ($context.IsWhatIf) { '[WhatIf] ' } else { '' }), ($Message.Trim() -replace '\r?\n', ' | '), [Environment]::NewLine
+
+    try {
+        $folder = Get-ADOKLogFolder
+        [void][System.IO.Directory]::CreateDirectory($folder)
+        $path = [System.IO.Path]::Combine($folder, ('{0}_{1}.log' -f $context.FunctionName, $context.Started.ToString('yyyyMMdd')))
+        # Scheduled runs can overlap; retry briefly while another writer holds the file.
+        for ($attempt = 1; $attempt -le 5; $attempt++) {
+            try {
+                [System.IO.File]::AppendAllText($path, $line)
+                break
+            }
+            catch [System.IO.IOException] {
+                if ($attempt -eq 5) { throw }
+                Start-Sleep -Milliseconds (50 * $attempt)
+            }
+        }
+    }
+    catch {
+        if (-not $context.WriteWarned) {
+            $context.WriteWarned = $true
+            Write-Warning "ADOpsKit logging is not working: $($_.Exception.Message)"
+        }
+    }
+}
+
+function Write-ADOKWarning {
+    <#
+    .SYNOPSIS
+        Write-Warning that is also recorded in the operational log.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [AllowEmptyString()]
+        [string]$Message
+    )
+    Set-StrictMode -Version Latest
+    Write-ADOKLog -Level WARN -Message $Message
+    Write-Warning $Message
+}
+
+function Stop-ADOKLog {
+    <#
+    .SYNOPSIS
+        Records the end entry and closes the current log context.
+    .NOTES
+        Internal ADOpsKit helper. Not exported.
+    #>
+    Set-StrictMode -Version Latest
+    if ($script:ADOKLogStack.Count -eq 0) { return }
+    $context = $script:ADOKLogStack[$script:ADOKLogStack.Count - 1]
+    $seconds = [int]((Get-Date) - $context.Started).TotalSeconds
+    $outcome = if ($context.Failed) { 'END (with errors)' } else { 'END' }
+    Write-ADOKLog -Message "$outcome duration=${seconds}s"
+    $script:ADOKLogStack.RemoveAt($script:ADOKLogStack.Count - 1)
 }

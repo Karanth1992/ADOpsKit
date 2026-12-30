@@ -67,6 +67,8 @@
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-DCDecommissionReadiness' -BoundParameters $PSBoundParameters
+    try {
     $ErrorActionPreference = "Continue"
 
     #region ── Helpers ──────────────────────────────────────────────────────────────
@@ -119,7 +121,7 @@
             if ($_.Exception.Message -match "No events were found") {
                 return @()
             }
-            Write-Warning "  [EventLog] $LogName on $ComputerName : $($_.Exception.Message)"
+            Write-ADOKWarning "  [EventLog] $LogName on $ComputerName : $($_.Exception.Message)"
             return @()
         }
     }
@@ -143,6 +145,7 @@
     Write-Host "`n  DC Pre-Decommission Readiness Scanner" -ForegroundColor Magenta
     Write-Host "  Target : $DCName" -ForegroundColor Magenta
     Write-Host "  Window : Last $DaysBack days (since $($Since.ToString('yyyy-MM-dd')))" -ForegroundColor Magenta
+    Write-ADOKLog -Message "  Report : $ReportFile`n"
     Write-Host "  Report : $ReportFile`n" -ForegroundColor Magenta
 
     # Verify DC is reachable. ICMP alone is not a reliable signal in this
@@ -702,6 +705,7 @@
 "@
 
     $html | Out-File -LiteralPath $ReportFile -Encoding UTF8
+    Write-ADOKLog -Message "`n  [DONE] Report written to: $ReportFile"
     Write-Host "`n  [DONE] Report written to: $ReportFile" -ForegroundColor Green
     Write-Host "  Total runtime: $([math]::Round(((Get-Date) - $StartTime).TotalSeconds, 1))s`n" -ForegroundColor Green
 
@@ -710,4 +714,7 @@
 
     #endregion
 
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

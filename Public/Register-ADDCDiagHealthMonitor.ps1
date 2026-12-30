@@ -179,6 +179,8 @@ function Register-ADDCDiagHealthMonitor {
     #Requires -RunAsAdministrator
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Register-ADDCDiagHealthMonitor' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
     $ErrorActionPreference = 'Stop'
 
     function ConvertTo-ADOKPSLiteral {
@@ -194,7 +196,7 @@ function Register-ADDCDiagHealthMonitor {
         # (no WinRM). Get-WmiObject does not exist in PowerShell 7.
         $domainRole = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).DomainRole
         if ($domainRole -in 4, 5) {
-            Write-Warning "This computer appears to be a domain controller (DomainRole=$domainRole). Registering this recurring task here means this DC will carry the polling workload continuously, on top of its DC duties. Prefer running Register-ADDCDiagHealthMonitor from a non-DC host (member server, jump box, or monitoring VM) that queries the DCs remotely instead."
+            Write-ADOKWarning "This computer appears to be a domain controller (DomainRole=$domainRole). Registering this recurring task here means this DC will carry the polling workload continuously, on top of its DC duties. Prefer running Register-ADDCDiagHealthMonitor from a non-DC host (member server, jump box, or monitoring VM) that queries the DCs remotely instead."
         }
     }
     catch {
@@ -311,7 +313,7 @@ $($paramLines -join " ``
                       "Administrators, and the run-as account only) and re-run, or re-run without -SmtpCredential."
             }
             else {
-                Write-Warning "Could not restrict ACL on '$ScriptsFolder': $($_.Exception.Message). Restrict it manually."
+                Write-ADOKWarning "Could not restrict ACL on '$ScriptsFolder': $($_.Exception.Message). Restrict it manually."
             }
         }
     }
@@ -362,4 +364,7 @@ $($paramLines -join " ``
         StateFilePath   = $StateFilePath
         AlertLogPath    = $AlertLogPath
     }
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

@@ -75,6 +75,8 @@ function Get-EntraConnectSyncStatus {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Get-EntraConnectSyncStatus' -BoundParameters $PSBoundParameters
+    try {
 
     if ($ComputerName -ne $env:COMPUTERNAME) {
         throw "Get-EntraConnectSyncStatus must be run locally on the Entra Connect server. " +
@@ -216,6 +218,7 @@ function Get-EntraConnectSyncStatus {
             $result = & $syncScript
         }
     } catch {
+        Write-ADOKLog -Level ERROR -Message "Failed to retrieve Entra Connect status: $_"
         Write-Error "Failed to retrieve Entra Connect status: $_"
         return
     }
@@ -244,7 +247,7 @@ function Get-EntraConnectSyncStatus {
     $failedRuns = @($result.Connectors | Where-Object { $_.LastRunResult -and $_.LastRunResult -ne 'success' })
     if ($failedRuns.Count -gt 0) {
         Write-Host "  ATTENTION: The latest run of one or more connectors did not succeed." -ForegroundColor Red
-        Write-Warning "One or more Entra Connect connectors' latest run did not succeed: $(($failedRuns | ForEach-Object { "$($_.ConnectorName) ($($_.LastRunProfile): $($_.LastRunResult))" }) -join '; ')"
+        Write-ADOKWarning "One or more Entra Connect connectors' latest run did not succeed: $(($failedRuns | ForEach-Object { "$($_.ConnectorName) ($($_.LastRunProfile): $($_.LastRunResult))" }) -join '; ')"
         $failedRuns | Format-Table -AutoSize ConnectorName, LastRunProfile, LastRunResult, LastRunStartUtc
     }
 
@@ -256,7 +259,7 @@ function Get-EntraConnectSyncStatus {
     $hasPendingExports = $result.Connectors | Where-Object { $_.ExportAdds -gt 0 -or $_.ExportUpdates -gt 0 -or $_.ExportDeletes -gt 0 }
     if ($hasPendingExports) {
         Write-Host "  ATTENTION: One or more connectors have pending export changes." -ForegroundColor Red
-        Write-Warning "One or more Entra Connect connectors have pending export changes."
+        Write-ADOKWarning "One or more Entra Connect connectors have pending export changes."
         $hasPendingExports | Format-Table -AutoSize ConnectorName, ExportAdds, ExportUpdates, ExportDeletes
     } else {
         Write-Host "  All connectors have zero pending export changes." -ForegroundColor Green
@@ -275,6 +278,10 @@ function Get-EntraConnectSyncStatus {
         # and 7.7+ warns that the switch is obsolete.
         $csvTypeInfo = if ($PSVersionTable.PSVersion.Major -lt 6) { @{ NoTypeInformation = $true } } else { @{} }
         $result.Connectors | Export-Csv @csvTypeInfo -LiteralPath $ExportPath
+        Write-ADOKLog -Message "`nConnector stats exported to $ExportPath"
         Write-Host "`nConnector stats exported to $ExportPath" -ForegroundColor Green
     }
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }

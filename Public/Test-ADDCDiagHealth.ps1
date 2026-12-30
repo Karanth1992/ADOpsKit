@@ -167,6 +167,8 @@ function Test-ADDCDiagHealth {
     )
 
     Set-StrictMode -Version Latest
+    $null = Start-ADOKLog -FunctionName 'Test-ADDCDiagHealth' -BoundParameters $PSBoundParameters -IsWhatIf ([bool]$WhatIfPreference)
+    try {
 
     # -NoTypeInformation only on 5.1: PowerShell 7 never writes type info and
     # 7.7+ warns that the switch is obsolete.
@@ -260,7 +262,7 @@ function Test-ADDCDiagHealth {
     )
 
     if ($targets.Count -eq 0) {
-        Write-Warning "No domain controllers to check."
+        Write-ADOKWarning "No domain controllers to check."
         return
     }
 
@@ -280,7 +282,7 @@ function Test-ADDCDiagHealth {
             }
         }
         catch {
-            Write-Warning "Could not parse existing state file '$StateFilePath' - starting fresh. $($_.Exception.Message)"
+            Write-ADOKWarning "Could not parse existing state file '$StateFilePath' - starting fresh. $($_.Exception.Message)"
         }
     }
 
@@ -349,7 +351,7 @@ function Test-ADDCDiagHealth {
                     if ($hoursSinceAlert -ge $RepeatAlertAfterHours) { $isReminder = $true }
                 }
                 else {
-                    Write-Warning "Could not parse LastAlertUtc value '$lastAlertUtc' for DC '$dc' - treating as no prior alert."
+                    Write-ADOKWarning "Could not parse LastAlertUtc value '$lastAlertUtc' for DC '$dc' - treating as no prior alert."
                 }
             }
         }
@@ -391,7 +393,7 @@ function Test-ADDCDiagHealth {
         })
       }
       catch {
-        Write-Warning "Health check failed for DC '$dc': $($_.Exception.Message)"
+        Write-ADOKWarning "Health check failed for DC '$dc': $($_.Exception.Message)"
         $newState[$dc] = @{
             LastStatus    = 'Unknown'
             FailingTests  = @("Health check threw an exception: $($_.Exception.Message)")
@@ -474,7 +476,7 @@ $($rowsHtml -join "`n")
 
         foreach ($item in $alertItems) {
             $line = "[$severity] $($item.DomainController): $($item.PreviousStatus) -> $($item.CurrentStatus)$(if ($item.FailingTests.Count -gt 0) { ' (' + ($item.FailingTests -join '; ') + ')' })"
-            Write-Warning $line
+            Write-ADOKWarning $line
         }
 
         $logDir = Split-Path -Path $AlertLogPath -Parent
@@ -511,14 +513,17 @@ $($rowsHtml -join "`n")
                     Send-MailMessage @mailParams
                 }
                 catch {
-                    Write-Warning "Failed to send DC health alert email: $($_.Exception.Message). Alert was still logged to '$AlertLogPath'."
+                    Write-ADOKWarning "Failed to send DC health alert email: $($_.Exception.Message). Alert was still logged to '$AlertLogPath'."
                 }
             }
         }
         else {
-            Write-Warning "No -SmtpServer configured - alert was logged to '$AlertLogPath' and the console only."
+            Write-ADOKWarning "No -SmtpServer configured - alert was logged to '$AlertLogPath' and the console only."
         }
     }
 
     return $results
+    }
+    catch { Write-ADOKLog -Level ERROR -Message "$_"; throw }
+    finally { Stop-ADOKLog }
 }
