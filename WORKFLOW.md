@@ -224,6 +224,7 @@ flowchart LR
 
 | Version | Date | What changed |
 |---------|------|-------------|
+| **1.8.0** | 2026-12-30 | Reliability release: operational logging for every function, reports under `C:\Temp\Reports`, a server install script, and fixes for failed checks that looked healthy. See [CHANGELOG.md](CHANGELOG.md#180--2026-12-30) |
 | **1.7.0** | 2026-12-19 | Added `Install-ADComputerUpdate`, `Get-ADUpdateComplianceReport`, and `Restart-ADComputerPendingReboot` for zero-WinRM SCCM OOB patching and rolling restarts; added shared helpers and `AGENTS.md`. See [CHANGELOG.md](CHANGELOG.md#170--2026-12-19) |
 | **1.6.0** | 2026-11-28 | Fixed v1.5.1 `New-Item -LiteralPath` regression and added PowerShell 7 support via DCOM CIM and `WinPSCompatSession`. See [CHANGELOG.md](CHANGELOG.md#160--2026-11-28) |
 | **1.5.0** | 2026-07-21 | Security/reliability release — fixed a non-functional `Get-EntraConnectSyncStatus` (read properties that don't exist on the real ADSync types), removed hidden WinRM dependencies in `Get-ADForestHealth` and `Get-EntraConnectSyncStatus`, fixed HTML/XPath injection risks, `Set-StrictMode`/`-LiteralPath` consistency pass across every script. See [CHANGELOG.md](CHANGELOG.md#150--2026-07-21) |
