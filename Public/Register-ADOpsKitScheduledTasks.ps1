@@ -475,6 +475,7 @@ exit `$exitCode
                 -User $Account -Password $Password -RunLevel Highest | Out-Null
         }
 
+        Write-ADOKLog -Message "Registered scheduled task \ADOpsKit\$TaskName"
         Write-Host "  [OK] Registered: \ADOpsKit\$TaskName" -ForegroundColor Green
     }
 

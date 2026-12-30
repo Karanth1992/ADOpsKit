@@ -360,6 +360,7 @@ exit 0
             Register-ScheduledTask -TaskPath '\ADOpsKit\' -TaskName $TaskName -Action $action -Trigger $trigger `
                 -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
         }
+        Write-ADOKLog -Message "Registered scheduled task \ADOpsKit\$TaskName, every $IntervalMinutes minute(s)."
         Write-Host "[OK] Registered scheduled task \ADOpsKit\$TaskName - runs every $IntervalMinutes minute(s)." -ForegroundColor Green
     }
 

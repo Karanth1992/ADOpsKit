@@ -81,6 +81,8 @@ function Restart-ADComputerPendingReboot {
 .OUTPUTS
     [PSCustomObject] with ComputerName, Status, PendingSource, RebootAction,
     BootTimeBefore, BootTimeAfter, RecoverySeconds, ServiceStatus, Details, Timestamp.
+    Status is Unknown when the pending-reboot check could not run; the host is
+    not restarted.
 
 .NOTES
     Author:   K Shankar R Karanth
@@ -428,7 +430,7 @@ function Restart-ADComputerPendingReboot {
 
         $rebootedOkCount = @($results | Where-Object { $_.Status -eq 'RebootedOK' }).Count
         $skippedCount    = @($results | Where-Object { $_.Status -eq 'NoRebootPending' }).Count
-        $issueCount      = @($results | Where-Object { $_.Status -in @('Error', 'RebootFailed', 'RecoveryTimeout', 'RecoveredWithServiceIssues', 'Offline') }).Count
+        $issueCount      = @($results | Where-Object { $_.Status -in @('Error', 'RebootFailed', 'RecoveryTimeout', 'RecoveredWithServiceIssues', 'Offline', 'Unknown') }).Count
 
         Write-Host "`n===== ROLLING REBOOT SUMMARY =====" -ForegroundColor Cyan
         Write-Host "  Total Processed      : $($results.Count) of $($targets.Count)$(if ($halted) { ' (HALTED EARLY)' })"

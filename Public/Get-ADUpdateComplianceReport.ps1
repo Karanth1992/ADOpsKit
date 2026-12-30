@@ -309,7 +309,7 @@ function Get-ADUpdateComplianceReport {
             }
             catch {
                 $record.PendingReboot = 'Unknown'
-                Write-Verbose "Pending reboot check failed on $targetName : $($_.Exception.Message)"
+                Write-ADOKWarning "Pending reboot check failed on $targetName : $($_.Exception.Message)"
             }
 
             if ($null -ne $sccmStateCode -and $sccmStateCode -in 8, 9, 10) {
@@ -326,6 +326,10 @@ function Get-ADUpdateComplianceReport {
             elseif ($isInstalled -and $pendingReboot) {
                 $record.Status = 'InstalledPendingReboot'
                 $record.Notes  = "$kbNormal is installed; restart required to finish activation."
+            }
+            elseif ($isInstalled -and $record.PendingReboot -eq 'Unknown') {
+                $record.Status = 'Installed'
+                $record.Notes  = "$kbNormal is installed. Whether a reboot is pending could not be checked."
             }
             elseif ($isInstalled) {
                 $record.Status = 'Installed'

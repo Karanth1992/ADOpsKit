@@ -170,6 +170,7 @@ function Get-ADArchitectureAssessment {
         )
 
         Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message)
+        Write-ADOKLog -Message $Message
     }
 
     function Add-Finding {
@@ -1999,6 +2000,7 @@ $css
     $html | Set-Content -LiteralPath $htmlPath -Encoding UTF8
 
     Write-Host ''
+    Write-ADOKLog -Message "Assessment completed. HTML report: $htmlPath"
     Write-Host 'AD architecture assessment completed.'
     Write-Host ("Output folder : {0}" -f $runFolder)
     Write-Host ("HTML report   : {0}" -f $htmlPath)

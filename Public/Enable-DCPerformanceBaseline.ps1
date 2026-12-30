@@ -173,6 +173,7 @@ finally {
             }
 
             if ($deployResult.CollectorStartExitCode -eq 0) {
+                Write-ADOKLog -Message "Data Collector Set started on $DC"
                 Write-Host "  [OK] Data Collector Set started on $DC"
             }
             else {

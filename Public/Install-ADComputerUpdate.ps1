@@ -47,7 +47,11 @@ function Install-ADComputerUpdate {
 .PARAMETER AllowReboot
     If specified, calls Win32_OperatingSystem.Reboot over DCOM on computers that
     report PendingReboot = $true (gated by ShouldProcess / -WhatIf).
-    Defaults to $false (never auto-reboot).
+    Defaults to $false (never auto-reboot). No reboot is sent while an install
+    is running (RebootAction = 'Deferred (install in progress)').
+    It does not wait between computers, so every host already pending a reboot
+    restarts at about the same time. Do not use it on domain controllers; use
+    Restart-ADComputerPendingReboot, which restarts one at a time.
 
 .PARAMETER TimeoutSeconds
     TCP port 135 pre-flight timeout in seconds per computer. Default is 3.

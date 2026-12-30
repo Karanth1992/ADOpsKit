@@ -237,6 +237,8 @@ function Get-EntraConnectSyncStatus {
     Write-StatusLine "Last Sync Result"       $result.LastSyncResult       "success"
     Write-StatusLine "Password Sync Enabled"  $result.PasswordSyncEnabled  "True"
 
+    Write-ADOKLog -Message "LastSyncResult=$($result.LastSyncResult) StagingMode=$($result.StagingModeEnabled) SchedulerSuspended=$($result.SchedulerSuspended) Connectors=$(@($result.Connectors).Count)"
+
     Write-Header "Connector Summary"
 
     $result.Connectors | Format-Table -AutoSize `

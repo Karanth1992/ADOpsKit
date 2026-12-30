@@ -185,6 +185,19 @@ Describe 'Reboot safety' {
         Should -Invoke -ModuleName ADOpsKit Invoke-CimMethod -Times 0 -ParameterFilter { $MethodName -eq 'Reboot' }
     }
 
+    It 'does not claim "no reboot pending" in the compliance report when the check fails' {
+        Mock -ModuleName ADOpsKit Import-Module { } -ParameterFilter { $Name -eq 'ActiveDirectory' }
+        Mock -ModuleName ADOpsKit Get-ADComputer { [pscustomobject]@{ Name = 'SRV01'; DNSHostName = 'SRV01.contoso.com' } }
+        Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { throw 'access denied' }
+        Mock -ModuleName ADOpsKit Get-CimInstance {
+            if ($ClassName -eq 'Win32_QuickFixEngineering') { [pscustomobject]@{ HotFixID = 'KB5050009' } }
+        }
+        $result = Get-ADUpdateComplianceReport -SearchBase 'OU=Servers,DC=contoso,DC=com' -KBId 'KB5050009' `
+            -OutputFolder (Join-Path $TestDrive 'c') -WarningAction SilentlyContinue
+        $result.PendingReboot | Should -Be 'Unknown'
+        $result.Notes | Should -Match 'could not be checked'
+    }
+
     It 'reports Unknown, not NoRebootPending, when the reboot check fails' {
         Mock -ModuleName ADOpsKit Test-ADOKPendingReboot { throw 'access denied' }
         Mock -ModuleName ADOpsKit Get-CimInstance { }
@@ -196,6 +209,7 @@ Describe 'Reboot safety' {
 
 Describe 'Generated scheduled task script' {
     BeforeAll {
+        function Write-ADOKLog { param($Message, $Level) }
         Invoke-Expression (Get-SourceFunction 'Register-ADOpsKitScheduledTasks.ps1' 'ConvertTo-EscapedLiteral')
         Invoke-Expression (Get-SourceFunction 'Register-ADOpsKitScheduledTasks.ps1' 'New-ADOpsKitTask')
         Mock Get-ScheduledTask { }

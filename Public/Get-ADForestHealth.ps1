@@ -250,6 +250,10 @@ function Get-ADForestHealth {
         Write-Host "Collecting health data from domain '$domain'..."
         try {
             $perDomainResults[$domain] = & $domainHealthScriptBlock -DomainName $domain
+            foreach ($row in @($perDomainResults[$domain] | Where-Object { $_ })) {
+                $checks = foreach ($property in $row.PSObject.Properties) { "$($property.Name)=$($property.Value)" }
+                Write-ADOKLog -Message ($checks -join '; ')
+            }
         }
         catch {
             Write-ADOKWarning "Failed to collect health data for domain '$domain': $($_.Exception.Message)"

@@ -13,7 +13,7 @@ function Test-DCPortHealth {
     unreachable hosts do not cause the script to hang.
 
     Outputs results to the console as a colour-coded table and
-    optionally exports to CSV.
+    optionally exports to CSV. Status is Open, Closed, or NotTested (UDP ports).
 
 .PARAMETER TimeoutSeconds
     TCP connection timeout per port in seconds. Default is 3.

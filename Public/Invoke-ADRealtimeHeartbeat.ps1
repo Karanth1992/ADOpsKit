@@ -1622,6 +1622,10 @@ function Invoke-ADRealtimeHeartbeat {
     }
 
     $resultsArray = @($results)
+    foreach ($item in $resultsArray) {
+        $level = if ($item.OverallStatus -in 'Healthy', 'OK') { 'INFO' } else { 'WARN' }
+        Write-ADOKLog -Level $level -Message "$($item.Server) status=$($item.OverallStatus) $($item.IssueSummary)"
+    }
 
     $reportHtml = New-HeartbeatHtmlReport -Result $resultsArray -ScopeText $resolvedScopeValue
     $reportJsonObject = [pscustomobject]@{

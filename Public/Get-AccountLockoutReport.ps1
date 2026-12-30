@@ -80,6 +80,7 @@ function Get-AccountLockoutReport {
             [string]$Color = 'Yellow'
         )
         Write-Host $Message -ForegroundColor $Color
+        Write-ADOKLog -Message $Message
     }
 
     function Send-ReportEmail {

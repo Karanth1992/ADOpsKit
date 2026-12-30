@@ -1028,7 +1028,7 @@ tr:hover td { background:#eaf0fa; }
             -Body $htmlBody |
         Out-File -LiteralPath $OutputPath -Encoding UTF8
 
-    Write-ADOKLog -Message "Report written to $OutputPath"
+    Write-ADOKLog -Message "$($inventory.Count) GPO(s) inventoried. Report written to $OutputPath"
     Write-Host "Report written to $OutputPath" -ForegroundColor Green
     Write-Host "$($inventory.Count) GPO(s) inventoried." -ForegroundColor Cyan
     }

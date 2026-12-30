@@ -92,6 +92,8 @@
         }
         $pad = $Label.PadRight(45)
         Write-Host "  $pad [$Status] $Detail" -ForegroundColor $colour
+        $logLevel = if ($Status -in 'WARN', 'FAIL') { 'WARN' } else { 'INFO' }
+        Write-ADOKLog -Level $logLevel -Message "[$Status] $Label $Detail"
     }
 
     function Get-EventsRemotely {
@@ -264,6 +266,9 @@
     }
     catch {
         Write-Check "Replication Query" "FAIL" $_.Exception.Message
+        if (-not $Results.Contains("ReplicationPartners")) {
+            $Results["ReplicationPartners"] = @{ QueryFailed = $true; Error = $_.Exception.Message }
+        }
         $Results["ReplicationQueue"]    = @{ QueryFailed = $true; Error = $_.Exception.Message }
         $Results["ReplicationFailures"] = @{ QueryFailed = $true; Error = $_.Exception.Message }
     }

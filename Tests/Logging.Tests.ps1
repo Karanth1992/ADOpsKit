@@ -3,6 +3,9 @@ Import-Module "$PSScriptRoot\..\ADOpsKit.psd1" -Force -ErrorAction Stop
 BeforeAll {
     # Keep test runs out of the real C:\ADOpsKit\Logs.
     $env:ADOPSKIT_LOG_PATH = Join-Path $TestDrive 'logs'
+    if (-not (Get-Command Get-ADDomainController -ErrorAction SilentlyContinue)) {
+        function global:Get-ADDomainController { param([string]$Filter) }
+    }
 }
 
 Describe 'Operational logging' {
@@ -79,10 +82,6 @@ Describe 'Operational logging' {
 
     It 'logs warnings and errors raised inside a public function' {
         Mock -ModuleName ADOpsKit Get-ADDomainController { throw 'simulated discovery failure' }
-        if (-not (Get-Command Get-ADDomainController -ErrorAction SilentlyContinue)) {
-            Set-ItResult -Skipped -Because 'ActiveDirectory module not available'
-            return
-        }
         { Test-DCPortHealth -ExportPath (Join-Path $TestDrive 'p.csv') } | Should -Throw
         $text = Get-Content -Path (Join-Path $env:ADOPSKIT_LOG_PATH 'Test-DCPortHealth_*.log') -Raw
         $text | Should -Match '\[ERROR\].*simulated discovery failure'
