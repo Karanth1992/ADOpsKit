@@ -11,9 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## ADOpsKit Module
 
-### [Unreleased]
+### [1.8.0] – 2026-12-30
 
-Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. Eight read-only functions were also run against a single-DC lab domain. Not run on PowerShell 7.
+Checked with PSScriptAnalyzer and mocked Pester tests on Windows PowerShell 5.1. All 17 functions were also run against a single-DC lab domain (patch install, reboot and the task wizard with `-WhatIf` only). CI runs the mocked tests on PowerShell 7; no live run on PowerShell 7.
 
 #### Added
 - Operational log for every function (`C:\Temp\Reports`, `ADOPSKIT_LOG_PATH`, `ADOPSKIT_LOG_RETENTION_DAYS`), with secrets masked.

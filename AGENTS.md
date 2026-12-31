@@ -1,8 +1,8 @@
 # AGENTS.md — ADOpsKit
 
-Guidance for AI coding agents and contributors building or modifying PowerShell functions in **ADOpsKit** (`v1.7.0`).
+Guidance for AI coding agents and contributors building or modifying PowerShell functions in **ADOpsKit** (`v1.8.0`).
 
-> **Scope & source of truth:** Everything below reflects the current repository state at `v1.7.0`, harmonized with Windows/AD security hardening and PowerShell 5.1 engineering best practices. Follow this file and [Private/Helpers.ps1](Private/Helpers.ps1) when resolving ambiguities with generic PS 5.1 snippets.
+> **Scope & source of truth:** Everything below reflects the current repository state at `v1.8.0`, harmonized with Windows/AD security hardening and PowerShell 5.1 engineering best practices. Follow this file and [Private/Helpers.ps1](Private/Helpers.ps1) when resolving ambiguities with generic PS 5.1 snippets.
 
 ## 1. Repository Architecture
 

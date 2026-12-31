@@ -11,7 +11,7 @@
 RootModule = 'ADOpsKit.psm1'
 
 # Version number of this module.
-ModuleVersion = '1.7.0'
+ModuleVersion = '1.8.0'
 
 # Supported PSEditions. Every function is tested on Windows PowerShell 5.1
 # (Desktop) and PowerShell 7 (Core) on Windows; CI enforces commands and syntax
@@ -126,7 +126,7 @@ PrivateData = @{
         # IconUri = ''
 
         # ReleaseNotes of this module
-        ReleaseNotes = 'v1.7.0 - Adds an out-of-band (OOB) SCCM patching and rolling-reboot workflow (zero WinRM, Windows PowerShell 5.1 and PowerShell 7): (1) Install-ADComputerUpdate triggers SCCM/ConfigMgr installation of a specific KB ArticleID across an AD OU over DCOM CIM without auto-rebooting by default (optional -AllowReboot). (2) Get-ADUpdateComplianceReport prompts for OU and KB ID when omitted, combines Win32_QuickFixEngineering, SCCM ClientSDK, and pending-reboot flags, and generates/emails a colour-coded HTML + CSV compliance report. (3) Restart-ADComputerPendingReboot performs rolling one-at-a-time restarts of computers reporting a pending reboot, waiting for a newer LastBootUpTime and optional service checks before continuing (halts on first failure by default). Adds shared internal helpers Get-ADOKSccmEvalStateName and Test-ADOKPendingReboot in Private/Helpers.ps1, plus CI-safe mocked Pester tests for all three functions. See CHANGELOG.md.'
+        ReleaseNotes = 'v1.8.0 - Reliability release. Adds an operational log for every function (C:\Temp\Reports) and Tools\Install-ADOpsKitToServer.ps1 in the repository. Reports now default to C:\Temp\Reports\<FunctionName>\; re-register existing scheduled tasks. Fixes checks that could report healthy, nothing found or no reboot pending when they had failed, permission problems shown as failures, undercounted logons in Get-DCDecommissionReadiness, and timeouts that did not cut off hung calls. See CHANGELOG.md.'
 
     } # End of PSData hashtable
 
